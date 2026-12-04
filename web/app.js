@@ -1,0 +1,123 @@
+const byId = id => document.getElementById(id);
+const form = byId("form");
+const source = byId("source");
+const preset = byId("preset");
+const channel = byId("channel");
+const image = byId("preview");
+const modes = {
+  "RGB": "visualization/rgb.png",
+  "Канал": null,
+  "Среднее": "visualization/mean_spectrum.png",
+  "Расстояние D²": "mahalanobis/mahalanobis_distance.png",
+  "Отклонения": "mahalanobis/mahalanobis_anomalies_red.png",
+};
+let result;
+let mode = "RGB";
+
+function setFileName() {
+  byId("filename").textContent = source.files[0]?.name || "Выберите RWW-файл";
+}
+source.addEventListener("change", setFileName);
+for (const event of ["dragenter", "dragover", "dragleave", "drop"]) {
+  byId("picker").addEventListener(event, e => {
+    e.preventDefault();
+    byId("picker").classList.toggle("drag", event === "dragenter" || event === "dragover");
+    if (event === "drop" && e.dataTransfer.files.length === 1) {
+      source.files = e.dataTransfer.files;
+      setFileName();
+    }
+  });
+}
+preset.onchange = () => {
+  if (preset.value) [byId("x").value, byId("k").value] = preset.value.split(",");
+};
+for (const field of ["x", "k"]) {
+  byId(field).oninput = () => {
+    const pair = [byId("x").value, byId("k").value].join(",");
+    preset.value = Array.from(preset.options).some(option => option.value === pair) ? pair : "";
+  };
+}
+
+function showMode() {
+  for (const button of document.querySelectorAll(".views button")) {
+    button.setAttribute("aria-pressed", String(button.textContent === mode));
+  }
+  byId("channel-tools").hidden = mode !== "Канал";
+  byId("channel-value").value = channel.value;
+  image.alt = mode === "Канал" ? "Спектральный канал " + channel.value : mode;
+  image.hidden = false;
+  byId("image-error").hidden = true;
+  const path = modes[mode] ?? ("visualization/channels/channel_" + channel.value.padStart(2, "0") + ".png");
+  image.src = result.base + path;
+}
+for (const name of Object.keys(modes)) {
+  const button = document.createElement("button");
+  button.textContent = name;
+  button.onclick = () => { mode = name; showMode(); };
+  document.querySelector(".views").appendChild(button);
+}
+channel.oninput = showMode;
+image.onerror = () => { image.hidden = true; byId("image-error").hidden = false; };
+
+function drawSpectrum(values) {
+  const plot = byId("plot");
+  plot.replaceChildren();
+  function add(tag, attrs, label) {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k,v] of Object.entries(attrs)) el.setAttribute(k, v);
+    if (label !== undefined) el.textContent = label;
+    plot.appendChild(el);
+  }
+  const ceiling = Math.max(1, Math.ceil(Math.max(...values)));
+  const y = value => 110 - value / ceiling * 98;
+  for (const value of [0, ceiling / 2, ceiling]) {
+    add("line", {x1:37, x2:636, y1:y(value), y2:y(value), stroke:"#d9e3dc"});
+    add("text", {x:30, y:y(value)+4, "text-anchor":"end", "font-size":11, fill:"#526b62"}, String(value));
+  }
+  const points = values.map((value, i) => (37 + i * 599 / (values.length - 1)) + "," + y(value)).join(" ");
+  add("polygon", {points:"37,110 " + points + " 636,110", fill:"#72bd9a", opacity:0.18});
+  add("polyline", {points, fill:"none", stroke:"#13735d", "stroke-width":2.5});
+  byId("last-channel").textContent = "Канал " + values.length;
+}
+function status(message, error = false) {
+  byId("status").textContent = message;
+  byId("status").classList.toggle("error", error);
+}
+async function run(demo) {
+  const file = source.files[0];
+  if (!demo && !file) return;
+  if (!demo && file.size > 256 * 1024 ** 2) return status("Файл превышает 256 МиБ.", true);
+  const title = demo ? "Демопример · синтетические данные" : file.name;
+  const params = new URLSearchParams(new FormData(form));
+  byId("submit").disabled = byId("demo").disabled = true;
+  status(demo ? "Рассчитываем демопример…" : "Обрабатываем файл…");
+  try {
+    const response = await fetch(demo ? "/demo" : "/analyze?" + params, {
+      method:"POST", headers:{"X-RWW-Client":"web"}, body:demo ? null : file,
+    });
+    if (!response.ok) {
+      const problem = await response.json().catch(() => ({}));
+      throw new Error(problem.error || "Ошибка сервера (" + response.status + ")");
+    }
+    result = await response.json();
+    byId("dataset").textContent = title;
+    for (const [id, value] of Object.entries({mx:result.x, my:result.y, mk:result.k, mc:result.count})) {
+      byId(id).textContent = value.toLocaleString("ru-RU");
+    }
+    channel.max = result.k;
+    channel.value = 1;
+    mode = "RGB";
+    showMode();
+    drawSpectrum(result.spectrum);
+    byId("output").hidden = byId("download").hidden = false;
+    byId("download").href = result.base + "archive.zip";
+    status("");
+  } catch (error) {
+    status(error instanceof TypeError ? "Сервер недоступен. Проверьте соединение и повторите анализ." : error.message, true);
+  } finally {
+    byId("submit").disabled = byId("demo").disabled = false;
+  }
+}
+form.onsubmit = event => { event.preventDefault(); run(false); };
+byId("demo").onclick = () => run(true);
+run(true);

@@ -1,0 +1,201 @@
+"""Локальное веб-приложение. Запуск: python web_app.py"""
+
+import argparse
+from functools import partial
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import re
+import secrets
+import shutil
+from tempfile import TemporaryDirectory
+from threading import Lock
+from urllib.parse import parse_qs, urlsplit
+from zipfile import ZipFile, ZIP_DEFLATED
+
+import numpy as np
+
+from main import analyze_rww, LOWER_PERCENTILE, UPPER_PERCENTILE, ANOMALY_PERCENTILE
+from rww_reader import RWWConfig
+
+ASSETS = Path(__file__).with_name("web")
+MAX_UPLOAD = 256 * 1024**2
+MAX_PIXELS = 4_000_000
+KEEP_RESULTS = 3
+STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
+          "/app.css": ("app.css", "text/css"), "/app.js": ("app.js", "text/javascript")}
+
+
+def demo_rww(path):
+    """Детерминированная синтетическая сцена в том же формате [Y, K, X]."""
+    x_size, y_size, k_size = 320, 176, 16
+    y, x = np.mgrid[:y_size, :x_size]
+    rng = np.random.default_rng(42)
+    texture = rng.normal(0, 3, (y_size, x_size))
+    strata = y + 13 * np.sin(x / 50) - 0.21 * x
+    bands = np.empty((y_size, k_size, x_size), dtype=np.uint8)
+    for k in range(k_size):
+        phase = k / (k_size - 1)
+        intensity = (104 + 34 * np.sin(strata / 8 + phase * 4)
+                     + 18 * np.sin(strata / 3.2 - phase * 2)
+                     + 24 * np.cos(x / 80 + phase * 5) + texture)
+        inclusion = ((x - 204) / 17)**2 + ((y - 81) / 8)**2 < 1
+        intensity[inclusion] += 45 * np.sin(12 * phase)
+        bands[:, k] = np.clip(intensity + rng.normal(0, 1, x.shape), 0, 255)
+    path.write_bytes(bands.tobytes())
+    return RWWConfig(header_size=0, x_size=x_size, k_size=k_size)
+
+
+def read_parameters(query, size):
+    defaults = RWWConfig()
+    args = parse_qs(query, keep_blank_values=True)
+    try:
+        x = int(args.get("x", [defaults.x_size])[0])
+        k = int(args.get("k", [defaults.k_size])[0])
+        header = int(args.get("header", [defaults.header_size])[0])
+        lower = float(args.get("lower", [LOWER_PERCENTILE])[0])
+        upper = float(args.get("upper", [UPPER_PERCENTILE])[0])
+        anomaly = float(args.get("anomaly", [ANOMALY_PERCENTILE])[0])
+    except ValueError:
+        raise ValueError("Параметры должны быть числами") from None
+    if not (1 <= x <= 16_384 and 2 <= k <= 512 and 0 <= header < size):
+        raise ValueError("Проверьте ширину (1–16384), каналы (2–512) и размер заголовка")
+    frames, remainder = divmod(size - header, x * k)
+    if remainder or not frames:
+        raise ValueError("Длина RAW не кратна полному кадру. Проверьте X, K и заголовок.")
+    if not 2 <= frames * x <= MAX_PIXELS or frames > 65_535:
+        raise ValueError("Допустимо от 2 до 4 млн пикселей и до 65535 кадров")
+    if not 0 <= lower < upper <= 100 or not 0 < anomaly < 100:
+        raise ValueError("Нужны 0 ≤ нижний < верхний ≤ 100 и 0 < порог аномалий < 100")
+    return RWWConfig(header, x, k), dict(lower=lower, upper=upper, anomaly=anomaly)
+
+
+class Handler(BaseHTTPRequestHandler):
+    results_lock = Lock()
+
+    def __init__(self, *args, root, **kwargs):
+        self.root = root
+        super().__init__(*args, **kwargs)
+
+    def headers_for(self, status, content_type, size, download=None):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(size))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if download:
+            self.send_header("Content-Disposition", f'attachment; filename="{download}"')
+        self.end_headers()
+
+    def json(self, status, payload):
+        data = json.dumps(payload, ensure_ascii=False).encode()
+        self.headers_for(status, "application/json; charset=utf-8", len(data))
+        self.wfile.write(data)
+
+    def file(self, path, content_type, download=None):
+        if not path.is_file():
+            self.send_error(404)
+            return
+        with path.open("rb") as stream:
+            self.headers_for(200, content_type, path.stat().st_size, download)
+            shutil.copyfileobj(stream, self.wfile)
+
+    def do_GET(self):
+        path = urlsplit(self.path).path
+        if path in STATIC:
+            name, mime = STATIC[path]
+            return self.file(ASSETS / name, mime)
+        match = re.fullmatch(r"/results/([0-9a-f]{32})/(archive\.zip|visualization/(?:rgb|mean_spectrum|channels/channel_\d{2,3})\.png|mahalanobis/mahalanobis_(?:distance|anomalies_red)\.png)", path)
+        if not match:
+            return self.send_error(404)
+        key, name = match.groups()
+        with self.results_lock:
+            self.serve_result(key, name)
+
+    def serve_result(self, key, name):
+        folder = self.root / key
+        if not folder.is_dir():
+            return self.send_error(404)
+        if name == "archive.zip":
+            archive = folder / name
+            if not archive.exists():
+                partial_archive = archive.with_suffix(".tmp")
+                with ZipFile(partial_archive, "w", ZIP_DEFLATED, compresslevel=1) as bundle:
+                    for entry in sorted((folder / "output").rglob("*")):
+                        if entry.is_file():
+                            bundle.write(entry, entry.relative_to(folder / "output"))
+                partial_archive.replace(archive)
+            return self.file(archive, "application/zip", "rww-results.zip")
+        self.file(folder / "output" / name, "image/png")
+
+    def do_POST(self):
+        url = urlsplit(self.path)
+        if url.path not in ("/analyze", "/demo"):
+            return self.send_error(404)
+        # Пользовательский заголовок разрешает запуск только со страницы приложения.
+        local_hosts = {f"{host}:{self.server.server_port}" for host in ("127.0.0.1", "localhost")}
+        if self.server.server_port == 80:
+            local_hosts.update(("127.0.0.1", "localhost"))
+        if self.headers.get("Host") not in local_hosts or self.headers.get("X-RWW-Client") != "web":
+            return self.json(403, {"error": "Откройте страницу приложения"})
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return self.json(400, {"error": "Некорректный размер запроса"})
+        if not 0 <= size <= MAX_UPLOAD:
+            return self.json(413, {"error": "Максимальный размер файла — 256 МиБ"})
+        with self.results_lock:
+            self.process_upload(url, size)
+
+    def process_upload(self, url, size):
+        key = secrets.token_hex(16)
+        folder = self.root / key
+        folder.mkdir()
+        source = folder / "input.rww"
+        try:
+            if url.path == "/demo":
+                config = demo_rww(source)
+                params = {}
+            else:
+                config, params = read_parameters(url.query, size)
+                with source.open("wb") as stream:
+                    remaining = size
+                    while remaining:
+                        chunk = self.rfile.read(min(remaining, 1024**2))
+                        if not chunk:
+                            raise ValueError("Файл загружен не полностью")
+                        stream.write(chunk)
+                        remaining -= len(chunk)
+            result = analyze_rww(source, folder / "output", config, **params)
+            source.unlink()
+            result["base"] = f"/results/{key}/"
+        except (ValueError, OSError, np.linalg.LinAlgError) as error:
+            shutil.rmtree(folder, ignore_errors=True)
+            if isinstance(error, ValueError):
+                return self.json(400, {"error": str(error)})
+            self.log_error("Ошибка обработки: %s", error)
+            return self.json(500, {"error": "Не удалось завершить обработку файла"})
+        previous = sorted((p for p in self.root.iterdir() if p != folder),
+                          key=lambda p: p.stat().st_mtime, reverse=True)
+        for old in previous[KEEP_RESULTS - 1:]:
+            shutil.rmtree(old)
+        self.json(HTTPStatus.OK, result)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8000)
+    args = parser.parse_args()
+    with TemporaryDirectory(prefix="rww-") as root:
+        handler = partial(Handler, root=Path(root))
+        with ThreadingHTTPServer(("127.0.0.1", args.port), handler) as server:
+            print(f"Откройте http://127.0.0.1:{server.server_port}", flush=True)
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+
+
+if __name__ == "__main__":
+    main()
