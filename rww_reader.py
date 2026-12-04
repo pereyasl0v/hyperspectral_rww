@@ -19,6 +19,11 @@ class RWWConfig:
     packed12: bool = False
 
     @property
+    def bits_per_sample(self) -> int:
+        """Разрядность одного отсчёта изображения."""
+        return 12 if self.packed12 else np.dtype(self.dtype).itemsize * 8
+
+    @property
     def elements_per_frame(self) -> int:
         return self.x_size * self.k_size
 
@@ -26,7 +31,7 @@ class RWWConfig:
     def frame_bytes(self) -> int:
         if self.packed12:
             if self.elements_per_frame % 2:
-                raise ValueError("Для RAW12 требуется чётное число отсчётов в кадре")
+                raise ValueError("Для упаковки двух 12-битных отсчётов требуется чётное число отсчётов в кадре")
             return self.elements_per_frame // 2 * 3
         return self.elements_per_frame * self.dtype.itemsize
 

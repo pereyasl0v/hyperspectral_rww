@@ -143,6 +143,7 @@ class Handler(BaseHTTPRequestHandler):
                 "ok": True, "x": config.x_size, "k": config.k_size,
                 "y": (size - config.header_size) // config.frame_bytes,
                 "header": config.header_size, "packed12": config.packed12,
+                "bits_per_sample": config.bits_per_sample,
                 "rgb": rgb_indices(config.k_size, 490, 1000), "preview": params["preview"],
             })
         if path in STATIC:
@@ -208,6 +209,7 @@ class Handler(BaseHTTPRequestHandler):
                 config, params = read_parameters(url.query, size, stream.read(32))
             result = analyze_rww(source, folder / "output", config, **params)
             source.unlink()
+            result["bits_per_sample"] = config.bits_per_sample
             result["encoding"] = "RAW12" if config.packed12 else "RAW8"
             result["preview"] = params.get("preview")
             result["base"] = f"/results/{key}/"

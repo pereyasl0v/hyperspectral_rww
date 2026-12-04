@@ -138,7 +138,7 @@ async function openFile(file, title, version) {
     const meta = await requestJson("/validate?" + params + "&size=" + file.size + "&prefix=" + prefix);
     if (version !== generation) return;
     active = { file, meta, params, controller: new AbortController(), analyzing: false, visible: false };
-    byId("file-info").textContent = (meta.packed12 ? "RAW12" : "RAW8") + " · " +
+    byId("file-info").textContent = (meta.bits_per_sample + " бит на отсчёт") + " · " +
       meta.x + " × " + meta.y + " пикс. · Каналов: " + meta.k + " · " +
       (file.size / 1024 ** 2).toLocaleString("ru-RU", { maximumFractionDigits: 1 }) + " МиБ";
     byId("layers").disabled = false;
