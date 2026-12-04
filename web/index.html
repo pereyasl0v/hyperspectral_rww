@@ -13,9 +13,10 @@
 </header>
 <main>
   <section class="workbench" aria-labelledby="file-title">
-    <div class="work-head"><div class="file-heading"><div class="heading-with-info"><h1 id="file-title">Просмотр изображения</h1><details class="info"><summary aria-label="Справка по просмотру" title="Справка по просмотру">i</summary><div class="info-body"><p id="file-info"></p><p>Щелчок по пикселю показывает его спектральную сигнатуру. Enter выбирает пиксель в центре окна.</p><p>Перетаскивание перемещает изображение. Колесо и щипок меняют масштаб. Двойной щелчок показывает кадр целиком.</p><p>Стрелки — перемещение; + / − — масштаб; 1 — 1:1; 0 — целиком; W — по ширине. Координаты отсчитываются от нуля.</p></div></details></div></div>
+    <div class="work-head"><div class="file-heading"><div class="heading-with-info"><h1 id="file-title">Просмотр изображения</h1><details class="info"><summary aria-label="Справка по просмотру" title="Справка по просмотру">i</summary><div class="info-body"><p id="file-info"></p><p>Щелчок — сигнатура пикселя. Перетаскивание — перемещение. Колесо и щипок — масштаб.</p><p>Стрелки — перемещение; + / − — масштаб; 1 — 1:1; 0 — целиком; W — по ширине. Enter — пиксель в центре.</p></div></details></div></div>
 
-      <button type="button" id="save-png" disabled title="Сохранить текущий слой целиком">Сохранить слой PNG</button></div>
+      <button type="button" id="tools-toggle" aria-controls="tools" aria-expanded="false">Параметры</button>
+      <button type="button" id="save-png" disabled title="Сохранить текущий слой целиком"><span class="save-label">Сохранить слой </span>PNG</button></div>
     <p id="status" role="status" aria-live="polite"></p>
     <div id="frame">
       <nav class="toolbar" aria-label="Навигация по изображению">
@@ -52,8 +53,14 @@
     </div>
 
   </section>
-  <aside aria-label="Инструменты">
-    <section class="panel image-panel">
+  <aside id="tools" aria-label="Инструменты">
+    <div class="tools-header"><div role="tablist" aria-label="Параметры">
+      <button type="button" role="tab" id="tab-view" aria-controls="image-settings" aria-selected="true">Вид</button>
+      <button type="button" role="tab" id="tab-contrast" aria-controls="contrast-settings" aria-selected="false" tabindex="-1">Контраст</button>
+      <button type="button" role="tab" id="tab-analysis" aria-controls="analysis-settings" aria-selected="false" tabindex="-1">Анализ</button>
+      <button type="button" role="tab" id="tab-file" aria-controls="geometry" aria-selected="false" tabindex="-1">Файл</button>
+    </div><button type="button" id="tools-close" aria-label="Закрыть параметры" title="Закрыть параметры">×</button></div>
+    <section class="panel image-panel" id="image-settings" role="tabpanel" aria-labelledby="tab-view">
       <h2>Изображение</h2>
       <div id="image-empty">
         <button type="button" class="wide" id="panel-browse">Открыть файл</button></div>
@@ -72,6 +79,15 @@
           <input id="band-slider" type="range" min="1" value="1" aria-label="Выбор спектрального канала">
           <div class="range-labels"><span>1</span><span id="band-max">—</span></div>
         </div>
+        <div id="result-tools" class="control-section" hidden>
+          <label for="result-view">Результаты анализа</label>
+          <select id="result-view"><option value="">Выбрать изображение…</option>
+            <option value="mean">Среднее изображение</option><option value="distance">Квадрат расстояния Махаланобиса</option><option value="mask">Маска отклонений</option></select>
+        </div>
+      </fieldset>
+    </section>
+    <section class="panel" id="contrast-settings" role="tabpanel" aria-labelledby="tab-contrast" hidden>
+      <h2>Контраст изображения</h2><fieldset id="contrast-controls" disabled>
         <div id="contrast-tools" class="control-section">
           <div class="heading-with-info"><label for="stretch">Контраст</label>
             <details class="info"><summary aria-label="Справка по контрасту" title="Справка по контрасту">i</summary><div class="info-body"><p>Процентили определяют границы отображаемого диапазона. Для RGB контраст настраивается отдельно для каждой компоненты.</p><p>В ручном диапазоне минимум соответствует чёрному, максимум — белому. Исходные значения отсчётов сохраняются.</p></div></details>
@@ -86,14 +102,9 @@
               <label>Верхний, %<input id="upper" type="number" step="any" min="0" max="100" value="98"></label></div>
           </div>
         </div>
-        <div id="result-tools" class="control-section" hidden>
-          <label for="result-view">Результаты анализа</label>
-          <select id="result-view"><option value="">Выбрать изображение…</option>
-            <option value="mean">Среднее изображение</option><option value="distance">Квадрат расстояния Махаланобиса</option><option value="mask">Маска отклонений</option></select>
-        </div>
       </fieldset>
     </section>
-    <section class="panel analysis-panel">
+    <section class="panel analysis-panel" id="analysis-settings" role="tabpanel" aria-labelledby="tab-analysis" hidden>
       <div class="section-heading"><h2>Анализ</h2>
         <details class="info"><summary aria-label="Справка по анализу" title="Справка по анализу">i</summary><div class="info-body"><p>Расстояния Махаланобиса рассчитываются по исходным спектральным векторам пикселей.</p><p id="threshold-note">Маска выделяет пиксели с расстояниями выше заданного процентиля. Например, при 98-м процентиле выделяются верхние 2% значений, за исключением совпадений на границе.</p><p>Расчёт запускается кнопкой «Рассчитать». Изображение остаётся доступным для просмотра.</p></div></details>
       </div>
@@ -101,17 +112,21 @@
         <label for="anomaly">Порог выделения отклонений</label>
         <div class="with-unit"><input id="anomaly" type="number" step="any" min="0" max="100" value="98" aria-describedby="threshold-note"><span>процентиль</span></div>
       </fieldset>
-      <button class="accent wide" id="analyze" disabled>Рассчитать</button>
+      <div class="analysis-actions"><button class="accent wide" id="analyze" disabled>Рассчитать</button>
+      <a id="download" class="wide link" hidden aria-label="Скачать результаты ZIP" title="Скачать результаты ZIP">Скачать ZIP</a>
+      </div>
       <p class="note" role="status" id="analysis-status"></p>
-      <a id="download" class="wide link" hidden>Скачать результаты ZIP ↓</a>
+
+
+
     </section>
-    <details class="panel" id="geometry"><summary>Параметры файла</summary>
-      <p id="geometry-info" class="note">Файл не открыт.</p>
+    <section class="panel" id="geometry" role="tabpanel" aria-labelledby="tab-file" hidden><div class="section-heading"><h2>Параметры файла</h2>
+      <details class="info"><summary aria-label="Сведения о файле" title="Сведения о файле">i</summary><div class="info-body"><p id="geometry-info">Файл не открыт.</p></div></details></div>
       <form id="geometry-form"><label>Профиль<select name="geometry" id="preset"><option value="auto">Из заголовка RWW</option><option value="1392,128">1392 × 128</option><option value="696,64">696 × 64</option><option value="custom">Свои размеры</option></select></label>
         <fieldset id="manual" hidden disabled><div class="pair"><label>Ширина X<input id="x" name="x" type="number" min="1" max="16384" value="1392" required></label><label>Каналы K<input id="k" name="k" type="number" min="2" max="512" value="128" required></label></div>
         <label>Заголовок, байт<input name="header" type="number" min="0" value="1024" required></label></fieldset>
         <button class="wide" type="submit" id="reopen" disabled>Применить к файлу</button>
       </form>
-    </details>
+    </section>
   </aside>
 </main></body></html>

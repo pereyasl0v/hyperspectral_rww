@@ -34,7 +34,7 @@ function createViewport({ onSelect = () => {} } = {}) {
     extent.style.top = sy * 100 + "%";
     extent.style.width = Math.min(1, w / (width * scale)) * 100 + "%";
     extent.style.height = Math.min(1, h / (height * scale)) * 100 + "%";
-    get("vertical-nav").hidden = height * scale <= h + 1;
+    get("vertical-position").disabled = height * scale <= h + 1;
     const travel = height * scale - h;
     get("vertical-position").value = travel > 0 ? Math.round(-top / travel * 1000) : 0;
     const first = Math.max(0, Math.floor(-top / scale));
@@ -85,7 +85,17 @@ function createViewport({ onSelect = () => {} } = {}) {
     const ctx = canvas.getContext("2d");
     if (drawable instanceof ImageData) ctx.putImageData(drawable, 0, 0);
     else ctx.drawImage(drawable, 0, 0);
-    const ratio = Math.min(152 / width, 220 / height);
+    canvas.hidden = map.hidden = get("vertical-nav").hidden = false;
+    get("view-controls").disabled = false;
+    get("empty").hidden = true;
+    updateOverview();
+    previousWidth = stage.clientWidth;
+    previousHeight = stage.clientHeight;
+    if (reset || changed) { if (height > width * 2) fitWidth(); else fit(); }
+    else paint();
+  }
+  function updateOverview() {
+    const ratio = Math.min(Math.min(152, get("viewport-area").clientWidth / 5) / width, Math.min(220, Math.max(1, stage.clientHeight - 24)) / height);
     const miniWidth = Math.max(1, Math.round(width * ratio));
     const miniHeight = Math.max(1, Math.round(height * ratio));
     if (mini.width !== miniWidth) mini.width = miniWidth;
@@ -93,13 +103,6 @@ function createViewport({ onSelect = () => {} } = {}) {
     map.style.width = mini.width + 2 + "px";
     map.style.height = mini.height + 2 + "px";
     mini.getContext("2d").drawImage(canvas, 0, 0, mini.width, mini.height);
-    canvas.hidden = map.hidden = false;
-    get("view-controls").disabled = false;
-    get("empty").hidden = true;
-    previousWidth = stage.clientWidth;
-    previousHeight = stage.clientHeight;
-    if (reset || changed) { if (height > width * 2) fitWidth(); else fit(); }
-    else paint();
   }
   function clear() {
     width = height = 0;
@@ -213,6 +216,7 @@ function createViewport({ onSelect = () => {} } = {}) {
   map.onpointermove = e => { if (map.hasPointerCapture(e.pointerId)) relocate(e); };
   new ResizeObserver(() => {
     const w = stage.clientWidth, h = stage.clientHeight;
+    if (width && height) updateOverview();
     if (fitted) fit();
     else {
       left += (w - previousWidth) / 2;

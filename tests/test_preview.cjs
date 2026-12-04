@@ -97,7 +97,7 @@ test("viewport keeps the zoom anchor, pans within image bounds and preserves vie
   get("vertical-position").oninput({target:{value:"1000"}});
   assert.equal(get("vertical-range").textContent, "Y 3662–3999");
   get("fit").onclick();
-  assert.equal(get("vertical-nav").hidden, true);
+  assert.equal(get("vertical-position").disabled, true);
 });
 
 test("pixel spectrum updates and expansion do not redraw or reset the image", async () => {
@@ -117,6 +117,15 @@ test("pixel spectrum updates and expansion do not redraw or reset the image", as
     if (!elements.has(id)) elements.set(id, element());
     return elements.get(id);
   };
+  const panels = ["image-settings","contrast-settings","analysis-settings","geometry"];
+  const tabs = panels.map((panel, i) => {
+    const tab = element();
+    tab.attrs["aria-controls"] = panel;
+    tab.click = () => tab.onclick();
+    tab.focus = () => {};
+    return tab;
+  });
+  const media = {matches:false,addEventListener(name,fn){this.change=fn;}};
   let worker, select, draws = 0;
   class Worker {
     constructor() { worker = this; }
@@ -124,8 +133,8 @@ test("pixel spectrum updates and expansion do not redraw or reset the image", as
     terminate() {}
   }
   const context = vm.createContext({
-    document:{getElementById:get, createElementNS:element, querySelectorAll:()=>[], addEventListener(){}},
-    window:{addEventListener(){}}, Worker, AbortController, URLSearchParams,
+    document:{getElementById:get, createElementNS:element, querySelectorAll:selector=>selector === '[role="tab"]' ? tabs : [], addEventListener(){}},
+    window:{addEventListener(){},matchMedia:()=>media}, Worker, AbortController, URLSearchParams,
     FormData:class extends URLSearchParams { constructor() { super({geometry:"auto"}); } },
     ImageData:class {},
     createViewport:({onSelect}) => { select = onSelect; return {clear(){},setImage(){draws++;}}; },
@@ -133,6 +142,18 @@ test("pixel spectrum updates and expansion do not redraw or reset the image", as
     clearTimeout, setTimeout,
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../web/app.js"), "utf8"), context);
+  tabs[1].click();
+  assert.equal(get("contrast-settings").hidden,false);
+  assert.equal(get("image-settings").hidden,true);
+  media.matches = true;
+  media.change();
+  assert.equal(get("tools").hidden,true);
+  get("tools-toggle").onclick();
+  assert.equal(get("tools").hidden,false);
+  tabs[1].onkeydown({key:"End",preventDefault(){}});
+  assert.equal(get("geometry").hidden,false);
+  assert.equal(get("contrast-settings").hidden,true);
+  tabs[0].click();
   const file = new Blob([new Uint8Array(8)]);
   file.name = "test.rww";
   get("lower").value = "0";

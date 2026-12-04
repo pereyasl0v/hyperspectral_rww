@@ -100,6 +100,7 @@ function reset() {
   byId("layers").hidden = true;
   byId("image-empty").hidden = false;
   byId("analysis-controls").disabled = true;
+  byId("contrast-controls").disabled = true;
   byId("geometry-info").textContent = "Файл не открыт.";
   byId("analyze").textContent = "Рассчитать";
   byId("analyze").setAttribute("aria-busy", "false");
@@ -149,7 +150,9 @@ function syncControls() {
   byId("mode-rgb").setAttribute("aria-pressed", String(rgb));
   byId("result-view").value = Object.hasOwn(derived, selectedLayer) ? selectedLayer : "";
   byId("channel-tools").hidden = !channel;
-  byId("contrast-tools").hidden = !channel && !rgb;
+  byId("contrast-tools").hidden = false;
+  byId("contrast-controls").disabled = !channel && !rgb;
+  byId("stretch").disabled = !channel;
   byId("stretch").hidden = rgb;
   byId("raw-window").hidden = !manual;
   byId("percentile-tools").hidden = manual;
@@ -209,6 +212,7 @@ async function openFile(file, title, version) {
   selection = { file, title };
   byId("reopen").disabled = false;
   byId("file-title").textContent = title;
+  byId("file-title").title = title;
   showStatus("Открываем изображение…");
   try {
     const params = new URLSearchParams(new FormData(byId("geometry-form")));
@@ -222,6 +226,7 @@ async function openFile(file, title, version) {
       meta.x + " × " + meta.y + " пикс. · Каналов: " + meta.k + " · " +
       (file.size / 1024 ** 2).toLocaleString("ru-RU", { maximumFractionDigits: 1 }) + " МиБ";
     byId("layers").disabled = byId("layers").hidden = false;
+    byId("contrast-controls").disabled = false;
     byId("image-empty").hidden = true;
     byId("analysis-status").textContent = "";
     byId("geometry-info").textContent = meta.x + " × " + meta.y + " пикс. · " + meta.k + " каналов · " + meta.bits_per_sample + " бит на отсчёт";
@@ -236,7 +241,8 @@ async function openFile(file, title, version) {
     render();
   } catch (error) {
     if (version !== generation) return;
-    byId("geometry").open = true;
+    selectToolsTab("geometry");
+    showTools(true);
     showStatus(error.message, true);
   }
 }
@@ -392,3 +398,48 @@ document.addEventListener("click", event => {
     if (!info.contains(event.target)) info.open = false;
   }
 });
+
+
+const toolsTabs = [...document.querySelectorAll('[role="tab"]')];
+const compactTools = window.matchMedia("(max-width: 800px)");
+function selectToolsTab(panelId) {
+  for (const info of document.querySelectorAll("details.info[open]")) info.open = false;
+  for (const tab of toolsTabs) {
+    const selected = tab.getAttribute("aria-controls") === panelId;
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    byId(tab.getAttribute("aria-controls")).hidden = !selected;
+  }
+}
+function showTools(open) {
+  byId("tools").hidden = compactTools.matches && !open;
+  byId("tools-toggle").setAttribute("aria-expanded", String(!byId("tools").hidden));
+}
+for (const tab of toolsTabs) {
+  tab.onclick = () => selectToolsTab(tab.getAttribute("aria-controls"));
+  tab.onkeydown = event => {
+    const current = toolsTabs.indexOf(tab);
+    let next;
+    if (event.key === "ArrowRight") next = (current + 1) % toolsTabs.length;
+    else if (event.key === "ArrowLeft") next = (current - 1 + toolsTabs.length) % toolsTabs.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = toolsTabs.length - 1;
+    else return;
+    event.preventDefault();
+    toolsTabs[next].click();
+    toolsTabs[next].focus({ preventScroll: true });
+  };
+}
+byId("tools-toggle").onclick = () => showTools(byId("tools").hidden);
+byId("tools-close").onclick = () => {
+  showTools(false);
+  byId("tools-toggle").focus({ preventScroll: true });
+};
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && compactTools.matches && !byId("tools").hidden) {
+    showTools(false);
+    byId("tools-toggle").focus({ preventScroll: true });
+  }
+});
+compactTools.addEventListener("change", () => showTools(false));
+showTools(false);

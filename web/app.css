@@ -8,7 +8,8 @@
   --accent: #244e73;
 }
 * { box-sizing: border-box }
-html { scrollbar-gutter: stable }
+html, body { width: 100%; height: 100%; overflow: hidden }
+body { display: flex; flex-direction: column; height: 100dvh; min-height: 0 }
 body, h1, h2, p { margin: 0 }
 button, select, input, a { font: inherit }
 button, .link {
@@ -24,7 +25,7 @@ button.accent:hover { background: #183c5b }
 :focus-visible { outline: 2px solid #336d9e; outline-offset: 2px }
 [hidden] { display: none !important }
 .mast {
-  min-height: 65px; padding: 12px clamp(14px, 3vw, 48px); display: flex;
+  flex: none; min-height: 48px; padding: 6px 16px; display: flex;
   align-items: center; justify-content: space-between; gap: 12px; color: #fff; background: #203447;
 }
 .brand, .file-actions, .toolbar, .work-head, .stage-footer, .chart-head, .axis { display: flex; align-items: center; gap: 9px }
@@ -32,25 +33,25 @@ button.accent:hover { background: #183c5b }
 .file-actions button { background: #253e4a; color: white; border-color: #3c5664 }
 .file-actions button.accent { background: #f5f7f9; border-color: #c3cdd5; color: #203447 }
 main {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(270px, 310px); gap: 16px;
-  max-width: 1800px; margin: auto; padding: clamp(14px, 2vw, 32px); align-items: start;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 282px); gap: 10px;
+  flex: 1; position: relative; min-height: 0; width: 100%; padding: 10px; align-items: stretch;
 }
-.workbench, .panel { background: #fff; border: 1px solid var(--line); border-radius: 3px }
-.workbench { min-width: 0; overflow: hidden }
-.work-head { justify-content: space-between; padding: 18px 22px; flex-wrap: wrap }
+.workbench { background: #fff; border: 1px solid var(--line); border-radius: 3px }
+.workbench { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden }
+.work-head { flex: none; justify-content: space-between; padding: 10px 12px; flex-wrap: nowrap }
 .work-head div { min-width: 0 }
 h1 { font-size: clamp(21px, 2.2vw, 31px); line-height: 1.18; letter-spacing: 0; overflow-wrap: anywhere }
 h2 { font-size: 17px; letter-spacing: 0 }
 #file-info, .note, .axis, .chart-head span { font-size: 13px; color: var(--muted) }
 #file-info { margin-top: 4px }
-#status:not(:empty) { padding: 7px 22px; color: #244864; background: #edf3f7 }
+#status:not(:empty) { position: absolute; top: 60px; left: 12px; right: 12px; z-index: 8; padding: 8px 12px; overflow-wrap: anywhere; border: 1px solid #b7c2cb; color: #244864; background: #edf3f7 }
 #status.error:not(:empty), #analysis-status.error { color: #8c2f25; background: #fff0eb }
 #frame {
-  isolation: isolate; display: flex; flex-direction: column; overflow: hidden;
+  isolation: isolate; display: flex; flex: 1; min-height: 0; flex-direction: column; overflow: hidden;
   background: #14242d; color: #d8e6e8;
 }
 #frame:fullscreen { width: 100vw; height: 100vh }
-#viewport-area { position: relative; display: flex; flex: none; min-height: 0; height: clamp(390px, 65vh, 880px) }
+#viewport-area { position: relative; display: flex; flex: 1; min-height: 0 }
 #frame:fullscreen #viewport-area { height: auto; flex: 1 }
 #stage { position: relative; flex: 1; min-width: 0; overflow: hidden; touch-action: none; user-select: none; cursor: grab; background: #27323a }
 #stage:active { cursor: grabbing }
@@ -58,7 +59,7 @@ h2 { font-size: 17px; letter-spacing: 0 }
 #stage.drag { box-shadow: inset 0 0 0 3px #8cb4d3 }
 #empty { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; color: #bbd0d5 }
 #raster { position: absolute; top: 0; left: 0; transform-origin: 0 0; image-rendering: pixelated; pointer-events: none }
-.toolbar { padding: 8px 14px; color: #263f4c; background: #f5f8f9; border-block: 1px solid #dce5e9 }
+.toolbar { flex: none; padding: 6px 10px; color: #263f4c; background: #f5f8f9; border-block: 1px solid #dce5e9 }
 .toolbar fieldset, .zoom-controls, .fit-controls { display: flex; align-items: center; gap: 5px }
 .toolbar fieldset { flex-wrap: wrap; gap: 12px }
 .toolbar button { min-height: 34px; padding: 5px 10px; font-size: 13px; white-space: nowrap }
@@ -75,8 +76,14 @@ h2 { font-size: 17px; letter-spacing: 0 }
 #mini { width: 100%; height: 100%; display: block }
 #extent { position: absolute; border: 2px solid #f4d57a; background: #f4d57a22; pointer-events: none }
 .stage-footer { padding: 7px 13px; background: #10232de6; justify-content: space-between; min-height: 32px }
-aside { display: grid; gap: 12px }
-.panel { padding: 17px }
+#tools { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); background: white; border-radius: 3px }
+.tools-header { flex: none; display: flex; border-bottom: 1px solid var(--line); background: #f1f4f6 }
+.tools-header [role=tablist] { display: flex; flex: 1; min-width: 0 }
+.tools-header [role=tab] { flex: 1; min-width: 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 5px; font-size: 13px; font-weight: 400; background: transparent }
+.tools-header [aria-selected=true] { border-bottom-color: var(--accent); color: var(--accent); font-weight: 600; background: white }
+#tools-close, #tools-toggle { display: none }
+.panel { flex: 1; min-height: 0; background: white; padding: 14px }
+
 .panel h2 { margin-bottom: 10px }
 fieldset { margin: 0; border: 0; padding: 0; min-width: 0 }
 label { display: block; font-size: 13px; font-weight: 570; margin: 8px 0 4px }
@@ -92,45 +99,46 @@ summary { cursor: pointer; font-weight: 620; font-size: 14px }
 .link { text-decoration: none; color: var(--accent); font-size: 14px }
 #analysis-status:not(:empty) { margin-top: 9px }
 #chart {
-  position: absolute; left: 12px; bottom: 12px; z-index: 4;
+  position: absolute; left: 8px; bottom: 8px; z-index: 4;
   display: grid; grid-template-rows: 20px minmax(0, 1fr) 14px; gap: 4px;
-  width: min(248px, calc(100% - 24px)); height: 126px; padding: 10px;
+  width: min(248px, calc(100% - 16px)); height: min(126px, calc(100% - 16px)); padding: 10px;
   border: 1px solid #aebcc8; background: #fff; color: #263f4c; text-align: left;
   border-radius: 2px; font-weight: 400; box-shadow: 0 2px 6px #0003;
 }
 #chart:hover { border-color: #244e73 }
-#chart[aria-expanded=true] { width: min(680px, calc(100% - 24px)); height: min(310px, calc(100% - 24px)) }
+#chart[aria-expanded=true] { width: min(680px, calc(100% - 16px)); height: min(310px, calc(100% - 16px)) }
 #chart .chart-head { flex-wrap: nowrap; display: flex; justify-content: space-between; gap: 8px; min-width: 0; align-items: center }
 #spectrum-title { min-width: 0; flex: 1; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 #spectrum-action { flex-shrink: 0; font-size: 17px; line-height: 1 }
 #chart .axis { display: flex; justify-content: space-between; font-size: 10px; gap: 5px }
-.file-heading { flex: 1 1 160px; min-width: 0 }
+.file-heading { flex: 1 1 0; min-width: 0 }
 #file-info:empty { display: none }
 .info-body #file-info { padding-bottom: 9px; border-bottom: 1px solid #d5dde3; margin-bottom: 9px }
 #plot { display: block; width: 100%; height: 100%; min-height: 0 }
 @media (max-width: 800px) {
-  main { grid-template-columns: 1fr }
-  aside { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); align-items: start }
-  #viewport-area { height: clamp(340px, 56vh, 600px) }
+  main { grid-template-columns: minmax(0, 1fr); padding: 6px }
+  #tools { position: absolute; z-index: 10; top: 6px; right: 6px; bottom: 6px; width: min(300px, calc(100% - 12px)); box-shadow: -3px 0 12px #16283633 }
+  #tools-close, #tools-toggle { display: block }
+  #tools-close { padding: 0 8px; border: 0; border-radius: 0; font-size: 20px; font-weight: 400 }
 }
 @media (max-width: 560px) {
   .mast { gap: 5px }
   .brand span { font-size: 12px; max-width: 190px }
-  .work-head { padding: 14px }
+  .work-head { padding: 8px }
   .toolbar { padding: 7px }
   .toolbar fieldset { gap: 7px }
   #overview { margin: 5px; max-width: 75px }
 }
 
 /* Панель управления изображением */
-.panel { padding: 16px }
+
 .panel h2 { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid #d5dde3; font-size: 16px }
 .panel .note { line-height: 1.55 }
 .mode-switch { border: 1px solid var(--line); display: grid; grid-template-columns: 1fr 1fr; gap: 0; padding: 0; background: #f2f4f6; border-radius: 2px }
 .mode-switch button { border: 0; background: transparent; color: #506975; min-height: 36px }
 .mode-switch button[aria-pressed=true] { color: white; background: var(--accent) }
-.control-section { margin-top: 18px }
-.control-section + .control-section { padding-top: 16px; border-top: 1px solid #e6ecef }
+.control-section { margin-top: 12px }
+.control-section + .control-section { padding-top: 12px; border-top: 1px solid #e6ecef }
 .control-heading { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; gap: 8px }
 .control-heading label { margin: 0 }
 .control-heading span, .range-labels { font: 12px ui-monospace, monospace; color: var(--muted) }
@@ -152,28 +160,22 @@ input[type=range] { height: 24px; margin: 8px 0 0; cursor: pointer }
 #analysis-status:empty { display: none }
 #analysis-status:not(:empty) { font-size: 12px; line-height: 1.5 }
 #analysis-status.error { padding: 8px; border-radius: 2px }
-#geometry { padding: 0 }
-#geometry > summary { padding: 17px 20px; list-style: none; display: flex; align-items: center; justify-content: space-between }
-#geometry > summary::-webkit-details-marker { display: none }
-#geometry > summary::after { content: "⌄"; font-size: 18px; color: #506975 }
-#geometry[open] > summary::after { transform: rotate(180deg) }
-#geometry > summary:focus-visible { outline-offset: -3px; border-radius: 3px }
-#geometry-form { padding: 0 20px 20px }
-#geometry-info { margin: 0 20px 12px; font-size: 12px }
+#geometry-info { margin-bottom: 12px; font-size: 12px }
+#contrast-tools { margin-top: 0 }
 
-.work-head { align-items: center; gap: 14px; padding: 16px 20px }
-.work-head h1 { font-size: clamp(18px, 2vw, 22px); letter-spacing: 0 }
+.work-head { align-items: center; gap: 10px; padding: 10px 12px }
+.work-head h1 { font-size: 18px; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 #save-png { font-size: 13px; white-space: nowrap }
 #file-info { line-height: 1.65; font-variant-numeric: tabular-nums }
-#vertical-nav { display: flex; align-items: center; gap: 12px; padding: 7px 13px; background: #1d3440 }
+#vertical-nav { flex: none; display: flex; align-items: center; gap: 12px; padding: 7px 13px; background: #1d3440 }
 #vertical-nav label { white-space: nowrap; margin: 0; font-size: 12px; font-weight: 400 }
 #vertical-nav input { flex: 1; min-width: 40px; margin: 0 }
 #vertical-range { font: 12px ui-monospace, monospace; white-space: nowrap }
-.stage-footer { min-height: 34px; border-top: 1px solid #36505a; gap: 8px; flex-wrap: wrap }
+.stage-footer { flex: none; min-height: 34px; border-top: 1px solid #36505a; gap: 8px; flex-wrap: wrap }
 @media (max-width: 560px) {
   #vertical-nav { gap: 6px; flex-wrap: wrap }
   #vertical-nav label { flex-basis: 100% }
-  .work-head { padding: 14px }
+  .work-head { padding: 8px }
 }
 
 #pixel-marker { position: absolute; width: 15px; height: 15px; transform: translate(-50%, -50%); border: 2px solid #fff; outline: 1px solid #162836; border-radius: 50%; pointer-events: none; box-shadow: 0 0 0 3px #244e7399 }
@@ -190,5 +192,42 @@ details.info { position: relative; flex-shrink: 0; margin: 0 }
 .info > summary { list-style: none; display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid #aebcc8; border-radius: 50%; color: #35556e; background: #fff; font: 600 12px Georgia, serif; cursor: pointer }
 .info > summary::-webkit-details-marker { display: none }
 .info > summary:hover, .info[open] > summary { color: white; background: var(--accent); border-color: var(--accent) }
-.info-body { position: fixed; top: 0; left: 0; z-index: 100; width: min(290px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; padding: 12px; border: 1px solid #aebcc8; background: white; color: #344b5c; box-shadow: 0 3px 10px #16283626; font-size: 13px; font-weight: 400; line-height: 1.6 }
+.info-body { position: fixed; top: 0; left: 0; z-index: 100; width: min(290px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 12px; border: 1px solid #aebcc8; background: white; color: #344b5c; box-shadow: 0 3px 10px #16283626; font-size: 13px; font-weight: 400; line-height: 1.6 }
 .info-body p + p { margin-top: 9px }
+
+
+@media (max-width: 560px) {
+  .mast { min-height: 42px; padding: 5px 8px }
+  .brand { min-width: 0 }
+  .brand span { max-width: none; font-size: 12px; line-height: 1.25 }
+  .file-actions { flex-shrink: 0 }
+  .save-label { display: none }
+  #save-png, #tools-toggle { padding-inline: 8px; font-size: 12px }
+  #vertical-nav label { display: none }
+  #vertical-nav { flex-wrap: nowrap; padding-block: 4px }
+}
+@media (max-height: 600px) {
+  .mast { min-height: 40px; padding-block: 4px }
+  main { padding: 6px; gap: 6px }
+  .panel { padding: 10px }
+  .panel h2 { margin-bottom: 8px; padding-bottom: 6px; font-size: 15px }
+  .section-heading { padding-bottom: 6px; margin-bottom: 8px }
+  button, .link { min-height: 30px; padding-block: 4px }
+  input:not([type=range]), select { padding-block: 4px }
+  label { margin-top: 6px; font-size: 12px }
+  .control-section, #analysis-controls { margin-top: 8px }
+  .stepper input { min-height: 32px }
+  .mode-switch button { min-height: 32px }
+  .analysis-panel .accent { min-height: 32px; margin-top: 10px }
+  .wide { margin-top: 8px }
+  #analysis-status:not(:empty) { margin-top: 6px }
+  #result-tools { padding-top: 6px; margin-top: 8px }
+  .info-body { padding: 10px; font-size: 12px; line-height: 1.45 }
+}
+
+.analysis-actions { display: flex; align-items: stretch; gap: 8px; margin-top: 16px }
+.analysis-actions .wide, .analysis-panel .analysis-actions .accent { flex: 1; width: auto; margin: 0; min-height: 36px; padding: 6px 8px; font-size: 13px }
+@media (max-height: 600px) {
+  .analysis-actions { margin-top: 10px }
+  .analysis-actions .wide, .analysis-panel .analysis-actions .accent { min-height: 32px; padding-block: 4px }
+}
