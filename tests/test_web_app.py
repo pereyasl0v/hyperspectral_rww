@@ -9,7 +9,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
-from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
@@ -53,19 +52,6 @@ class WebAnalysisTests(unittest.TestCase):
         self.assertEqual(truncated.exception.code, 400)
         self.assertNotIn("По длине подходит", json.load(truncated.exception)["error"])
 
-    def test_preview_metadata_and_demo_do_not_start_analysis(self):
-        with patch("web_app.analyze_rww") as analysis:
-            for path in ("/preview.js", "/viewport.js"):
-                self.assertTrue(self.request(path))
-            demo = self.request("/demo.rww")
-            query = f"/validate?geometry=auto&size={len(demo)}&prefix={demo[:32].hex()}"
-            meta = json.loads(self.request(query))
-            self.assertEqual((meta["x"], meta["y"], meta["k"]), (320, 176, 16))
-            self.assertEqual(meta["header"], 1024)
-            self.assertFalse(meta["packed12"])
-            self.assertEqual(meta["rgb"], [5, 2, 0])
-            analysis.assert_not_called()
-
     def test_analysis_and_export(self):
         rng = np.random.default_rng(23)
         cube = rng.integers(0, 256, size=(5, 7, 4), dtype=np.uint8)
@@ -94,12 +80,13 @@ class WebAnalysisTests(unittest.TestCase):
                     with Image.open(io.BytesIO(png)) as image:
                         self.assertEqual(image.size, (7, 5))
 
-    def test_demo_and_page(self):
-        for path in ("/", "/app.css", "/app.js"):
+    def test_page_and_removed_demo(self):
+        for path in ("/", "/app.css", "/app.js", "/preview.js", "/viewport.js"):
             self.assertTrue(self.request(path))
-        result = json.loads(self.request("/demo", b""))
-        self.assertEqual((result["x"], result["y"], result["k"]), (320, 176, 16))
-        self.assertGreater(result["count"], 0)
+        for path, body in (("/demo.rww", None), ("/demo", b"")):
+            with self.assertRaises(HTTPError) as removed:
+                self.request(path, body)
+            self.assertEqual(removed.exception.code, 404)
 
     def test_profile_hint_and_retry(self):
         # Один кадр младшего профиля не образует полного кадра старшего.

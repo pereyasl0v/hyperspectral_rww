@@ -124,15 +124,14 @@ function render() {
     active.worker.postMessage(message);
   } catch (error) { showStatus(error.message, true); }
 }
-async function openFile(file, title, version, demo = false) {
+async function openFile(file, title, version) {
   if (version !== generation) return;
-  selection = { file, title, demo };
+  selection = { file, title };
   byId("reopen").disabled = false;
   byId("file-title").textContent = title;
   showStatus("Открываем изображение…");
   try {
     const params = new URLSearchParams(new FormData(byId("geometry-form")));
-    if (demo) params.set("geometry", "auto");
     params.set("view", "reference");
     const bytes = new Uint8Array(await file.slice(0, 32).arrayBuffer());
     const prefix = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
@@ -161,20 +160,6 @@ function selectFile(file) {
   const version = ++generation;
   reset();
   openFile(file, file.name, version);
-}
-async function demo() {
-  const version = ++generation;
-  reset();
-  selection = null;
-  byId("reopen").disabled = true;
-  byId("file-title").textContent = "Демопример";
-  showStatus("Открываем демопример…");
-  try {
-    const response = await fetch("/demo.rww");
-    if (!response.ok) throw Error("Не удалось открыть демопример.");
-    const file = new File([await response.blob()], "demo.rww");
-    await openFile(file, "Демопример · синтетические данные", version, true);
-  } catch (error) { if (version === generation) showStatus(error.message, true); }
 }
 async function analyze() {
   const current = active;
@@ -247,11 +232,10 @@ for (const name of ["x", "k"]) byId(name).oninput = () => { byId("preset").value
 byId("geometry-form").onsubmit = e => {
   e.preventDefault();
   if (!selection) return;
-  const { file, title, demo } = selection;
+  const { file, title } = selection;
   reset();
-  openFile(file, title, ++generation, demo);
+  openFile(file, title, ++generation);
 };
-byId("demo").onclick = demo;
 byId("analyze").onclick = analyze;
 layer.onchange = byId("stretch").onchange = render;
 for (const name of ["black", "white", "lower", "upper"]) byId(name).onchange = render;
@@ -272,4 +256,3 @@ byId("save-png").onclick = () => {
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   });
 };
-demo();

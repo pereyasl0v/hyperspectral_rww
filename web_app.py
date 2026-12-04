@@ -1,7 +1,6 @@
 """Локальное веб-приложение. Запуск: python web_app.py"""
 
 import argparse
-from struct import pack_into
 from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -29,28 +28,6 @@ STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/preview.js": ("preview.js", "text/javascript"),
           "/viewport.js": ("viewport.js", "text/javascript"),
           "/app.css": ("app.css", "text/css"), "/app.js": ("app.js", "text/javascript")}
-
-
-def demo_bytes():
-    """Детерминированная синтетическая сцена в том же формате [Y, K, X]."""
-    x_size, y_size, k_size = 320, 176, 16
-    y, x = np.mgrid[:y_size, :x_size]
-    rng = np.random.default_rng(42)
-    texture = rng.normal(0, 3, (y_size, x_size))
-    strata = y + 13 * np.sin(x / 50) - 0.21 * x
-    bands = np.empty((y_size, k_size, x_size), dtype=np.uint8)
-    for k in range(k_size):
-        phase = k / (k_size - 1)
-        intensity = (104 + 34 * np.sin(strata / 8 + phase * 4)
-                     + 18 * np.sin(strata / 3.2 - phase * 2)
-                     + 24 * np.cos(x / 80 + phase * 5) + texture)
-        inclusion = ((x - 204) / 17)**2 + ((y - 81) / 8)**2 < 1
-        intensity[inclusion] += 45 * np.sin(12 * phase)
-        bands[:, k] = np.clip(intensity + rng.normal(0, 1, x.shape), 0, 255)
-    config = RWWConfig(x_size=x_size, k_size=k_size)
-    header = bytearray(config.header_size)
-    pack_into("<8I", header, 0, config.header_size, 0, 0, config.frame_bytes, 0, 0, k_size, x_size)
-    return bytes(header) + bands.tobytes(), config
 
 
 def read_parameters(query, size, prefix=b""):
@@ -148,11 +125,6 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlsplit(self.path)
         path = url.path
-        if path == "/demo.rww":
-            data, _ = demo_bytes()
-            self.headers_for(200, "application/octet-stream", len(data))
-            self.wfile.write(data)
-            return
         if path == "/validate":
             try:
                 size = int(parse_qs(url.query).get("size", [""])[0])
@@ -201,7 +173,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         url = urlsplit(self.path)
-        if url.path not in ("/analyze", "/demo"):
+        if url.path != "/analyze":
             return self.send_error(404)
         # Пользовательский заголовок разрешает запуск только со страницы приложения.
         local_hosts = {f"{host}:{self.server.server_port}" for host in ("127.0.0.1", "localhost")}
@@ -224,21 +196,16 @@ class Handler(BaseHTTPRequestHandler):
         folder.mkdir()
         source = folder / "input.rww"
         try:
-            if url.path == "/demo":
-                data, config = demo_bytes()
-                source.write_bytes(data)
-                params = {}
-            else:
-                with source.open("wb") as stream:
-                    remaining = size
-                    while remaining:
-                        chunk = self.rfile.read(min(remaining, 1024**2))
-                        if not chunk:
-                            raise ValueError("Файл загружен не полностью")
-                        stream.write(chunk)
-                        remaining -= len(chunk)
-                with source.open("rb") as stream:
-                    config, params = read_parameters(url.query, size, stream.read(32))
+            with source.open("wb") as stream:
+                remaining = size
+                while remaining:
+                    chunk = self.rfile.read(min(remaining, 1024**2))
+                    if not chunk:
+                        raise ValueError("Файл загружен не полностью")
+                    stream.write(chunk)
+                    remaining -= len(chunk)
+            with source.open("rb") as stream:
+                config, params = read_parameters(url.query, size, stream.read(32))
             result = analyze_rww(source, folder / "output", config, **params)
             source.unlink()
             result["encoding"] = "RAW12" if config.packed12 else "RAW8"
