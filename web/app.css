@@ -15,7 +15,9 @@ button, .link {
   min-height: 36px; padding: 6px 12px; color: inherit; background: white; font-weight: 600;
 }
 button:hover, .link:hover { background: #e7f2f1 }
-button:disabled, fieldset:disabled { opacity: .5; cursor: default }
+button:disabled { color: #70818b; background: #e8eef0; border-color: #e0e7e9; cursor: default }
+button.accent:disabled { background: #e8eef0; color: #667984; border-color: #e0e7e9 }
+fieldset:disabled input { color: #6a7c87; background: #f3f6f7 }
 button.accent { background: var(--teal); color: white; border-color: var(--teal) }
 button.accent:hover { background: #00675f }
 :focus-visible { outline: 3px solid #24afac; outline-offset: 2px }
@@ -30,7 +32,7 @@ button.accent:hover { background: #00675f }
 .file-actions button { background: #253e4a; color: white; border-color: #3c5664 }
 .file-actions button.accent { background: #9de4cf; border-color: #9de4cf; color: #12392e }
 main {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(238px, 290px); gap: 18px;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(270px, 310px); gap: 18px;
   max-width: 1800px; margin: auto; padding: clamp(14px, 2vw, 32px); align-items: start;
 }
 .workbench, .panel { background: #fff; border: 1px solid var(--line); border-radius: 12px }
@@ -75,8 +77,7 @@ input:not([type=range]), select {
   display: block; margin-top: 4px; width: 100%; min-width: 0; padding: 7px 8px;
   color: inherit; background: white; border: 1px solid #bdcdd2; border-radius: 6px;
 }
-.pair, .range-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px }
-.range-pair { grid-template-columns: 76px 1fr; align-items: center }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px }
 input[type=range] { width: 100%; accent-color: var(--teal) }
 summary { cursor: pointer; font-weight: 620; font-size: 14px }
 .panel details { margin: 14px 0 }
@@ -97,3 +98,43 @@ summary { cursor: pointer; font-weight: 620; font-size: 14px }
   .work-head { padding: 14px }
   .toolbar { top: 7px; left: 7px; max-width: calc(100% - 14px) }
 }
+
+/* Панель управления изображением */
+.panel { padding: 20px; box-shadow: 0 2px 6px #18364604 }
+.panel h2 { margin-bottom: 16px; font-size: 18px }
+.panel .note { line-height: 1.55 }
+.mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; background: #edf2f4; border-radius: 9px }
+.mode-switch button { border: 0; background: transparent; color: #506975; min-height: 36px }
+.mode-switch button[aria-pressed=true] { color: #086c62; background: white; box-shadow: 0 1px 4px #18364622 }
+.control-section { margin-top: 18px }
+.control-section + .control-section { padding-top: 16px; border-top: 1px solid #e6ecef }
+.control-heading { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; gap: 8px }
+.control-heading label { margin: 0 }
+.control-heading span, .range-labels { font: 12px ui-monospace, monospace; color: var(--muted) }
+.stepper { display: grid; grid-template-columns: 38px minmax(0, 1fr) 38px; border: 1px solid #bdcdd2; border-radius: 8px; overflow: hidden }
+.stepper button { border: 0; border-radius: 0; background: #f4f7f8; padding: 0; font-size: 20px; font-weight: 400 }
+.stepper input { margin: 0; border: 0; border-radius: 0; text-align: center; min-height: 40px; font-variant-numeric: tabular-nums; appearance: textfield; -moz-appearance: textfield }
+.stepper input::-webkit-inner-spin-button { appearance: none }
+.stepper input:focus-visible { outline-offset: -3px }
+input[type=range] { height: 24px; margin: 8px 0 0; cursor: pointer }
+.range-labels { display: flex; justify-content: space-between }
+#window-note, #rgb-note, #threshold-note { font-size: 12px; margin-top: 7px }
+#contrast-tools > label { margin-top: 0 }
+#contrast-tools select { margin-top: 7px }
+#percentile-tools .pair, #raw-window { gap: 12px }
+#analysis-controls { margin-top: 16px }
+.with-unit { position: relative; margin-top: 7px }
+.with-unit input { margin: 0; padding-right: 100px; font-variant-numeric: tabular-nums }
+.with-unit span { pointer-events: none; position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 12px }
+.analysis-panel .accent { min-height: 42px; margin-top: 18px }
+#analysis-status:empty { display: none }
+#analysis-status:not(:empty) { font-size: 12px; line-height: 1.5 }
+#analysis-status.error { padding: 8px; border-radius: 6px }
+#geometry { padding: 0 }
+#geometry > summary { padding: 17px 20px; list-style: none; display: flex; align-items: center; justify-content: space-between }
+#geometry > summary::-webkit-details-marker { display: none }
+#geometry > summary::after { content: "⌄"; font-size: 18px; color: #506975 }
+#geometry[open] > summary::after { transform: rotate(180deg) }
+#geometry > summary:focus-visible { outline-offset: -3px; border-radius: 11px }
+#geometry-form { padding: 0 20px 20px }
+#geometry-info { margin: 0 20px 12px; font-size: 12px }

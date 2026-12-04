@@ -1,6 +1,7 @@
 const byId = id => document.getElementById(id);
 const viewport = createViewport();
-const layer = byId("layer"), source = byId("source");
+const source = byId("source");
+let selectedLayer = "channel";
 const derived = {
   mean: "visualization/mean_spectrum.png",
   distance: "mahalanobis/mahalanobis_distance.png",
@@ -58,10 +59,15 @@ function reset() {
   viewport.clear();
   byId("layers").disabled = byId("analyze").disabled = byId("save-png").disabled = true;
   byId("chart").hidden = byId("download").hidden = true;
-  byId("result-layers").disabled = true;
-  byId("analyze").textContent = "Запустить анализ";
+  byId("result-tools").hidden = true;
+  byId("layers").hidden = true;
+  byId("image-empty").hidden = false;
+  byId("analysis-controls").disabled = true;
+  byId("geometry-info").textContent = "Файл не открыт.";
+  byId("analyze").textContent = "Рассчитать";
+  byId("analyze").setAttribute("aria-busy", "false");
   byId("layer-name").textContent = "—";
-  byId("analysis-status").textContent = "";
+  byId("analysis-status").textContent = "Сначала откройте изображение.";
   byId("file-info").textContent = "";
   showStatus("");
 }
@@ -71,7 +77,7 @@ function visualSettings() {
   return { lower, upper };
 }
 function viewOptions() {
-  const rgb = layer.value === "rgb";
+  const rgb = selectedLayer === "rgb";
   const band = byId("band").valueAsNumber;
   const window = !rgb && byId("stretch").value === "window"
     ? [byId("black").valueAsNumber, byId("white").valueAsNumber] : null;
@@ -85,22 +91,48 @@ function display(drawable, label) {
   active.visible = true;
   byId("save-png").disabled = false;
   byId("analyze").disabled = active.analyzing;
+  byId("analysis-controls").disabled = false;
   byId("layer-name").textContent = label;
   showStatus("");
+}
+function changeBand(number) {
+  if (!active) return;
+  if (!Number.isInteger(number)) {
+    showStatus("Введите целый номер спектрального канала.", true);
+    return;
+  }
+  const value = Math.max(1, Math.min(active.meta.k, number));
+  byId("band").value = byId("band-slider").value = value;
+  render();
+}
+function syncControls() {
+  const channel = selectedLayer === "channel", rgb = selectedLayer === "rgb";
+  const manual = channel && byId("stretch").value === "window";
+  byId("mode-channel").setAttribute("aria-pressed", String(channel));
+  byId("mode-rgb").setAttribute("aria-pressed", String(rgb));
+  byId("result-view").value = Object.hasOwn(derived, selectedLayer) ? selectedLayer : "";
+  byId("channel-tools").hidden = !channel;
+  byId("contrast-tools").hidden = !channel && !rgb;
+  byId("stretch").hidden = rgb;
+  byId("raw-window").hidden = byId("window-note").hidden = !manual;
+  byId("percentile-tools").hidden = manual;
+  byId("rgb-note").hidden = !rgb;
+  byId("band-total").textContent = "из " + active.meta.k;
+  byId("band-prev").disabled = byId("band").valueAsNumber <= 1;
+  byId("band-next").disabled = byId("band").valueAsNumber >= active.meta.k;
 }
 function render() {
   if (!active) return;
   const id = ++layerRequest;
-  byId("channel-tools").hidden = layer.value !== "channel";
-  byId("raw-window").hidden = byId("stretch").value !== "window";
+  syncControls();
   try {
-    if (Object.hasOwn(derived, layer.value)) {
+    if (Object.hasOwn(derived, selectedLayer)) {
       if (!active.analysis) return;
       const image = new Image();
-      const label = layer.selectedOptions[0].textContent;
+      const label = byId("result-view").selectedOptions[0].textContent;
       image.onload = () => { if (layerRequest === id) display(image, label); };
       image.onerror = () => { if (layerRequest === id) showStatus("Результат недоступен. Повторите анализ.", true); };
-      image.src = active.analysis.base + derived[layer.value];
+      image.src = active.analysis.base + derived[selectedLayer];
       return;
     }
     const options = viewOptions();
@@ -141,14 +173,18 @@ async function openFile(file, title, version) {
     byId("file-info").textContent = (meta.bits_per_sample + " бит на отсчёт") + " · " +
       meta.x + " × " + meta.y + " пикс. · Каналов: " + meta.k + " · " +
       (file.size / 1024 ** 2).toLocaleString("ru-RU", { maximumFractionDigits: 1 }) + " МиБ";
-    byId("layers").disabled = false;
+    byId("layers").disabled = byId("layers").hidden = false;
+    byId("image-empty").hidden = true;
+    byId("analysis-status").textContent = "Расчёт запускается по кнопке.";
+    byId("geometry-info").textContent = meta.x + " × " + meta.y + " пикс. · " + meta.k + " каналов · " + meta.bits_per_sample + " бит на отсчёт";
+    byId("band-max").textContent = meta.k;
     byId("band").max = byId("band-slider").max = meta.k;
     const [band, black, white] = meta.preview ?? [1, 0, meta.packed12 ? 4095 : 255];
     byId("band").value = byId("band-slider").value = band;
     byId("black").value = black;
     byId("white").value = white;
     byId("stretch").value = meta.preview ? "window" : "auto";
-    layer.value = meta.preview ? "channel" : "rgb";
+    selectedLayer = meta.preview ? "channel" : "rgb";
     render();
   } catch (error) {
     if (version !== generation) return;
@@ -173,7 +209,7 @@ async function analyze() {
     params.set("lower", lower);
     params.set("upper", upper);
     params.set("anomaly", anomaly);
-    if (layer.value === "channel") {
+    if (selectedLayer === "channel") {
       const { window, band } = viewOptions();
       if (window) {
         params.set("view", "channel");
@@ -183,20 +219,22 @@ async function analyze() {
       } else params.set("view", "rgb");
     }
     current.analyzing = byId("analyze").disabled = true;
+    byId("analyze").textContent = "Выполняется расчёт…";
+    byId("analyze").setAttribute("aria-busy", "true");
     feedback.classList.remove("error");
     feedback.textContent = "Идёт расчёт. Изображение доступно для просмотра.";
     const output = await requestJson("/analyze?" + params, { method: "POST",
       headers: { "X-RWW-Client": "web" }, body: current.file, signal: current.controller.signal });
     if (current !== active) return;
     current.analysis = output;
-    byId("result-layers").disabled = false;
+    byId("result-tools").hidden = false;
     byId("chart").hidden = byId("download").hidden = false;
     byId("download").href = output.base + "archive.zip";
     byId("analyze").textContent = "Пересчитать";
     feedback.textContent = "Выделено пикселей: " + output.count.toLocaleString("ru-RU") +
       " · процентиль " + anomaly.toLocaleString("ru-RU");
     drawSpectrum(output.spectrum);
-    layer.value = "mask";
+    selectedLayer = "mask";
     render();
   } catch (error) {
     if (current === active) {
@@ -204,10 +242,14 @@ async function analyze() {
       feedback.classList.add("error");
     }
   } finally {
-    if (current === active) current.analyzing = byId("analyze").disabled = false;
+    if (current === active) {
+      current.analyzing = byId("analyze").disabled = false;
+      byId("analyze").textContent = current.analysis ? "Пересчитать" : "Рассчитать";
+      byId("analyze").setAttribute("aria-busy", "false");
+    }
   }
 }
-byId("browse").onclick = () => source.click();
+byId("browse").onclick = byId("panel-browse").onclick = () => source.click();
 source.onchange = () => {
   const file = source.files[0];
   if (file) selectFile(file);
@@ -237,9 +279,16 @@ byId("geometry-form").onsubmit = e => {
   openFile(file, title, ++generation);
 };
 byId("analyze").onclick = analyze;
-layer.onchange = byId("stretch").onchange = render;
+byId("mode-channel").onclick = () => { selectedLayer = "channel"; render(); };
+byId("mode-rgb").onclick = () => { selectedLayer = "rgb"; render(); };
+byId("result-view").onchange = e => {
+  if (e.target.value) { selectedLayer = e.target.value; render(); }
+};
+byId("stretch").onchange = render;
+byId("band-prev").onclick = () => changeBand(byId("band").valueAsNumber - 1);
+byId("band-next").onclick = () => changeBand(byId("band").valueAsNumber + 1);
 for (const name of ["black", "white", "lower", "upper"]) byId(name).onchange = render;
-byId("band").onchange = e => { byId("band-slider").value = e.target.value; render(); };
+byId("band").onchange = () => changeBand(byId("band").valueAsNumber);
 byId("band-slider").oninput = e => {
   byId("band").value = e.target.value;
   clearTimeout(timer);

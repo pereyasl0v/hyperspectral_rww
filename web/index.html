@@ -39,27 +39,60 @@
       <div class="axis"><span>Канал 1</span><span id="last-channel"></span></div></section>
   </section>
   <aside aria-label="Инструменты">
-    <section class="panel"><h2>Изображение</h2>
-      <fieldset id="layers" disabled>
-        <label>Слой<select id="layer"><option value="channel">Спектральный канал</option><option value="rgb">RGB</option>
-          <optgroup id="result-layers" label="Результаты анализа" disabled><option value="mean">Среднее изображение</option><option value="distance">Расстояние D²</option><option value="mask">Отклонения</option></optgroup></select></label>
-        <div id="channel-tools"><label for="band">Канал</label><div class="range-pair">
-          <input id="band" type="number" min="1" value="1" step="1"><input id="band-slider" type="range" min="1" value="1" aria-label="Выбор канала"></div>
-          <label>Яркость<select id="stretch"><option value="auto">По процентилям</option><option value="window">Окно RAW</option></select></label>
-          <div class="pair" id="raw-window" hidden><label>Чёрный<input type="number" id="black" value="89" min="0"></label>
-          <label>Белый<input type="number" id="white" value="163" min="1"></label></div>
+    <section class="panel image-panel">
+      <h2>Изображение</h2>
+      <div id="image-empty"><p class="note">Откройте файл, чтобы выбрать канал и настроить отображение.</p>
+        <button type="button" class="wide" id="panel-browse">Открыть файл</button></div>
+      <fieldset id="layers" hidden disabled>
+        <div class="mode-switch" role="group" aria-label="Режим просмотра">
+          <button type="button" id="mode-channel" aria-pressed="true">Канал</button>
+          <button type="button" id="mode-rgb" aria-pressed="false">RGB</button>
+        </div>
+        <div id="channel-tools" class="control-section">
+          <div class="control-heading"><label for="band">Спектральный канал</label><span id="band-total">—</span></div>
+          <div class="stepper">
+            <button type="button" id="band-prev" aria-label="Предыдущий канал" title="Предыдущий канал">−</button>
+            <input id="band" type="number" min="1" value="1" step="1" aria-label="Номер спектрального канала">
+            <button type="button" id="band-next" aria-label="Следующий канал" title="Следующий канал">+</button>
+          </div>
+          <input id="band-slider" type="range" min="1" value="1" aria-label="Выбор спектрального канала">
+          <div class="range-labels"><span>1</span><span id="band-max">—</span></div>
+        </div>
+        <div id="contrast-tools" class="control-section">
+          <label for="stretch">Контраст</label>
+          <select id="stretch"><option value="auto">По процентилям</option><option value="window">Задать диапазон</option></select>
+          <div class="pair" id="raw-window" hidden>
+            <label>Минимум<input type="number" id="black" value="89" min="0"></label>
+            <label>Максимум<input type="number" id="white" value="163" min="1"></label>
+          </div>
+          <p id="window-note" class="note" hidden>Значения отсчётов, соответствующие чёрному и белому.</p>
+          <div id="percentile-tools">
+            <div class="pair"><label>Нижний, %<input id="lower" type="number" step="any" min="0" max="100" value="1"></label>
+              <label>Верхний, %<input id="upper" type="number" step="any" min="0" max="100" value="98"></label></div>
+          </div>
+          <p id="rgb-note" class="note" hidden>Контраст каждого компонента RGB задаётся по процентилям.</p>
+        </div>
+        <div id="result-tools" class="control-section" hidden>
+          <label for="result-view">Результаты анализа</label>
+          <select id="result-view"><option value="">Выбрать изображение…</option>
+            <option value="mean">Среднее изображение</option><option value="distance">Квадрат расстояния Махаланобиса</option><option value="mask">Маска отклонений</option></select>
         </div>
       </fieldset>
     </section>
-    <section class="panel"><h2>Анализ</h2><p class="note">Средний спектр, карта Махаланобиса и маска отклонений.</p>
-      <details><summary>Параметры расчёта</summary>
-        <label>Процентили яркости</label><div class="pair"><label>Нижний<input id="lower" type="number" step="any" min="0" max="100" value="1"></label><label>Верхний<input id="upper" type="number" step="any" min="0" max="100" value="98"></label></div>
-        <label>Процентиль отклонений<input id="anomaly" type="number" step="any" min="0" max="100" value="98"></label>
-      </details>
-      <button class="accent wide" id="analyze" disabled>Запустить анализ</button>
-      <p class="note" role="status" id="analysis-status"></p><a id="download" class="wide link" hidden>Скачать результаты ZIP ↓</a>
+    <section class="panel analysis-panel">
+      <h2>Анализ</h2>
+      <p class="note">Расчёт расстояний Махаланобиса по спектральным векторам пикселей.</p>
+      <fieldset id="analysis-controls" disabled>
+        <label for="anomaly">Порог выделения отклонений</label>
+        <div class="with-unit"><input id="anomaly" type="number" step="any" min="0" max="100" value="98" aria-describedby="threshold-note"><span>процентиль</span></div>
+        <p class="note" id="threshold-note">Выделяются пиксели выше выбранного процентиля расстояний.</p>
+      </fieldset>
+      <button class="accent wide" id="analyze" disabled>Рассчитать</button>
+      <p class="note" role="status" id="analysis-status">Сначала откройте изображение.</p>
+      <a id="download" class="wide link" hidden>Скачать результаты ZIP ↓</a>
     </section>
-    <details class="panel" id="geometry"><summary>Геометрия файла</summary>
+    <details class="panel" id="geometry"><summary>Параметры файла</summary>
+      <p id="geometry-info" class="note">Файл не открыт.</p>
       <form id="geometry-form"><label>Профиль<select name="geometry" id="preset"><option value="auto">Из заголовка RWW</option><option value="1392,128">1392 × 128</option><option value="696,64">696 × 64</option><option value="custom">Свои размеры</option></select></label>
         <fieldset id="manual" hidden disabled><div class="pair"><label>Ширина X<input id="x" name="x" type="number" min="1" max="16384" value="1392" required></label><label>Каналы K<input id="k" name="k" type="number" min="2" max="512" value="128" required></label></div>
         <label>Заголовок, байт<input name="header" type="number" min="0" value="1024" required></label></fieldset>
