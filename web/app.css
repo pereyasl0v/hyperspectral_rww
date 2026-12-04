@@ -25,7 +25,7 @@ button.accent:hover { background: #00675f }
   align-items: center; justify-content: space-between; gap: 12px; color: #fff; background: #162836;
 }
 .brand, .file-actions, .toolbar, .work-head, .stage-footer, .chart-head, .axis { display: flex; align-items: center; gap: 9px }
-.brand i { width: 23px; height: 23px; background: repeating-linear-gradient(90deg, #70d9bf 0 3px, transparent 3px 6px); transform: skewY(-18deg) }
+.brand .emblem { width: 44px; height: 44px; object-fit: contain; flex-shrink: 0 }
 .brand strong { font: 750 21px system-ui; letter-spacing: -.06em }
 .brand span { border-left: 1px solid #4e6570; margin-left: 6px; padding-left: 14px; color: #d0e1e4 }
 .file-actions button { background: #253e4a; color: white; border-color: #3c5664 }

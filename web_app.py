@@ -24,7 +24,8 @@ ASSETS = Path(__file__).with_name("web")
 MAX_UPLOAD = 256 * 1024**2
 MAX_PIXELS = 4_000_000
 KEEP_RESULTS = 3
-STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
+STATIC = {"/brand/aviation-emblem.png": ("brand/aviation-emblem.png", "image/png"),
+          "/": ("index.html", "text/html; charset=utf-8"),
           "/preview.js": ("preview.js", "text/javascript"),
           "/viewport.js": ("viewport.js", "text/javascript"),
           "/app.css": ("app.css", "text/css"), "/app.js": ("app.js", "text/javascript")}
