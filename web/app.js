@@ -322,6 +322,30 @@ byId("save-png").onclick = () => {
 };
 
 
+// Положение справки рассчитывается в координатах окна, вне обрезки панелей.
+function positionInfo(info) {
+  const box = info.querySelector(".info-body");
+  const anchor = info.querySelector("summary").getBoundingClientRect();
+  const bounds = box.getBoundingClientRect();
+  const margin = 12;
+  const left = Math.max(margin, Math.min(anchor.left, window.innerWidth - bounds.width - margin));
+  const below = anchor.bottom + 7;
+  const top = below + bounds.height <= window.innerHeight - margin
+    ? below : Math.max(margin, anchor.top - bounds.height - 7);
+  box.style.left = left + "px";
+  box.style.top = top + "px";
+}
+for (const info of document.querySelectorAll("details.info")) {
+  info.addEventListener("toggle", () => {
+    if (info.open) positionInfo(info);
+  });
+}
+function repositionInfo() {
+  for (const info of document.querySelectorAll("details.info[open]")) positionInfo(info);
+}
+window.addEventListener("resize", repositionInfo);
+document.addEventListener("scroll", repositionInfo, true);
+
 // Справка открывается с клавиатуры и закрывается по Escape или щелчку вне блока.
 document.addEventListener("keydown", event => {
   if (event.key !== "Escape") return;

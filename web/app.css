@@ -172,11 +172,8 @@ input[type=range] { height: 24px; margin: 8px 0 0; cursor: pointer }
 .section-heading { justify-content: space-between; border-bottom: 1px solid #d5dde3; padding-bottom: 10px; margin-bottom: 12px }
 .panel .section-heading h2 { border: 0; padding: 0; margin: 0 }
 details.info { position: relative; flex-shrink: 0; margin: 0 }
-.info > summary { list-style: none; display: grid; place-items: center; width: 25px; height: 25px; border: 1px solid #aebcc8; border-radius: 50%; color: #35556e; background: #fff; font: 600 14px Georgia, serif; cursor: pointer }
+.info > summary { list-style: none; display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid #aebcc8; border-radius: 50%; color: #35556e; background: #fff; font: 600 12px Georgia, serif; cursor: pointer }
 .info > summary::-webkit-details-marker { display: none }
 .info > summary:hover, .info[open] > summary { color: white; background: var(--accent); border-color: var(--accent) }
-.info-body { position: absolute; top: calc(100% + 7px); right: 0; z-index: 20; width: min(290px, calc(100vw - 48px)); padding: 14px; border: 1px solid #aebcc8; background: white; color: #344b5c; box-shadow: 0 3px 10px #16283626; font-size: 13px; font-weight: 400; line-height: 1.6 }
+.info-body { position: fixed; top: 0; left: 0; z-index: 100; width: min(290px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; padding: 12px; border: 1px solid #aebcc8; background: white; color: #344b5c; box-shadow: 0 3px 10px #16283626; font-size: 13px; font-weight: 400; line-height: 1.6 }
 .info-body p + p { margin-top: 9px }
-@media (max-width: 560px) {
-  .work-head .info-body { position: fixed; top: 100px; left: 24px; right: 24px; width: auto }
-}
