@@ -26,8 +26,7 @@ button.accent:hover { background: #00675f }
 }
 .brand, .file-actions, .toolbar, .work-head, .stage-footer, .chart-head, .axis { display: flex; align-items: center; gap: 9px }
 .brand .emblem { width: 44px; height: 44px; object-fit: contain; flex-shrink: 0 }
-.brand strong { font: 750 21px system-ui; letter-spacing: -.06em }
-.brand span { border-left: 1px solid #4e6570; margin-left: 6px; padding-left: 14px; color: #d0e1e4 }
+.brand span { color: #d0e1e4; font-weight: 600 }
 .file-actions button { background: #253e4a; color: white; border-color: #3c5664 }
 .file-actions button.accent { background: #9de4cf; border-color: #9de4cf; color: #12392e }
 main {
@@ -94,7 +93,7 @@ summary { cursor: pointer; font-weight: 620; font-size: 14px }
 }
 @media (max-width: 560px) {
   .mast { gap: 5px }
-  .brand span { display: none }
+  .brand span { font-size: 12px; max-width: 190px }
   .work-head { padding: 14px }
   .toolbar { top: 7px; left: 7px; max-width: calc(100% - 14px) }
 }
