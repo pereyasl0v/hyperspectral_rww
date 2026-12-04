@@ -13,7 +13,7 @@ function selectPixel(x, y) {
   if (!active?.visible || !active.worker) return;
   const id = ++spectrumRequest;
   byId("chart").hidden = false;
-  byId("spectrum-title").textContent = "Спектральная сигнатура · X " + x + " · Y " + y;
+  byId("spectrum-title").textContent = "Сигнатура · X " + x + " · Y " + y;
   byId("plot").replaceChildren();
   byId("spectrum-status").textContent = "Читаем значения отсчётов…";
   active.worker.postMessage({ action: "spectrum", id, x, y });

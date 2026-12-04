@@ -13,7 +13,11 @@
 </header>
 <main>
   <section class="workbench" aria-labelledby="file-title">
-    <div class="work-head"><div><div class="heading-with-info"><h1 id="file-title">Просмотр изображения</h1><details class="info"><summary aria-label="Справка по просмотру" title="Справка по просмотру">i</summary><div class="info-body"><p>Щелчок по пикселю показывает его спектральную сигнатуру. Enter выбирает пиксель в центре окна.</p><p>Перетаскивание перемещает изображение. Колесо и щипок меняют масштаб. Двойной щелчок показывает кадр целиком.</p><p>Стрелки — перемещение; + / − — масштаб; 1 — 1:1; 0 — целиком; W — по ширине. Координаты отсчитываются от нуля.</p></div></details></div><p id="file-info"></p></div>
+    <div class="work-head"><div class="file-heading"><div class="heading-with-info"><h1 id="file-title">Просмотр изображения</h1><details class="info"><summary aria-label="Справка по просмотру" title="Справка по просмотру">i</summary><div class="info-body"><p id="file-info"></p><p>Щелчок по пикселю показывает его спектральную сигнатуру. Enter выбирает пиксель в центре окна.</p><p>Перетаскивание перемещает изображение. Колесо и щипок меняют масштаб. Двойной щелчок показывает кадр целиком.</p><p>Стрелки — перемещение; + / − — масштаб; 1 — 1:1; 0 — целиком; W — по ширине. Координаты отсчитываются от нуля.</p></div></details></div></div>
+    <section id="chart" hidden aria-labelledby="spectrum-title"><div class="chart-head"><h2 id="spectrum-title">Спектральная сигнатура пикселя</h2></div>
+      <p id="spectrum-status" role="status"></p>
+      <svg id="plot" viewBox="0 0 640 122" role="img" aria-label="Значения отсчётов выбранного пикселя по спектральным каналам"></svg>
+      <div class="axis"><span>Канал 1</span><span id="last-channel"></span></div></section>
       <button type="button" id="save-png" disabled title="Сохранить текущий слой целиком">Сохранить слой PNG</button></div>
     <p id="status" role="status" aria-live="polite"></p>
     <div id="frame">
@@ -43,10 +47,7 @@
       <div id="vertical-nav" hidden><label for="vertical-position">Положение по высоте</label><input id="vertical-position" type="range" min="0" max="1000" value="0" aria-label="Положение видимой области по высоте"><output id="vertical-range"></output></div>
       <div class="stage-footer"><span id="layer-name">—</span><output id="coords" title="Координаты пикселя под указателем; отсчёт от нуля">X — · Y —</output></div>
     </div>
-    <section id="chart" hidden><div class="chart-head"><h2 id="spectrum-title">Спектральная сигнатура пикселя</h2><span>Значение отсчёта</span></div>
-      <p id="spectrum-status" role="status"></p>
-      <svg id="plot" viewBox="0 0 640 122" role="img" aria-label="Значения отсчётов выбранного пикселя по спектральным каналам"></svg>
-      <div class="axis"><span>Канал 1</span><span id="last-channel"></span></div></section>
+
   </section>
   <aside aria-label="Инструменты">
     <section class="panel image-panel">
