@@ -41,6 +41,7 @@ test("RAW8: RGB, constant plane and switching channel without reopening the file
 
 test("viewport keeps the zoom anchor, pans within image bounds and preserves view across layers", () => {
   const elements = new Map();
+  let canvasResets = 0;
   function get(id) {
     if (!elements.has(id)) elements.set(id, {
       clientWidth: 800, clientHeight: 450, style: {}, events: {},
@@ -50,6 +51,14 @@ test("viewport keeps the zoom anchor, pans within image bounds and preserves vie
       addEventListener(name, fn) { this.events[name] = fn; },
       focus() {}, setPointerCapture() {},
     });
+    if (id === "raster" && !elements.get(id).tracked) {
+      let w = 0, h = 0;
+      Object.defineProperties(elements.get(id), {
+        width:{get:()=>w,set:value=>{w=value;canvasResets++;}},
+        height:{get:()=>h,set:value=>{h=value;canvasResets++;}},
+      });
+      elements.get(id).tracked = true;
+    }
     return elements.get(id);
   }
   class ImageData { constructor(width, height) { Object.assign(this, {width, height}); } }
@@ -68,6 +77,7 @@ test("viewport keeps the zoom anchor, pans within image bounds and preserves vie
   stage.onpointermove({pointerId:1,clientX:100,clientY:150});
   assert.equal(raster.style.transform, "translate(-340px,-150px) scale(1)");
   viewer.setImage(new ImageData(1600, 900), false);
+  assert.equal(canvasResets,2);
   assert.equal(raster.style.transform, "translate(-340px,-150px) scale(1)");
   stage.onpointerup({pointerId:1});
   assert.equal(picked.length,0);
@@ -88,4 +98,66 @@ test("viewport keeps the zoom anchor, pans within image bounds and preserves vie
   assert.equal(get("vertical-range").textContent, "Y 3662–3999");
   get("fit").onclick();
   assert.equal(get("vertical-nav").hidden, true);
+});
+
+test("pixel spectrum updates and expansion do not redraw or reset the image", async () => {
+  function element() {
+    return {
+      hidden:true, value:"1", children:[], attrs:{}, textContent:"",
+      classList:{toggle(){},add(){},remove(){}},
+      setAttribute(name,value) { this.attrs[name] = value; },
+      getAttribute(name) { return this.attrs[name]; },
+      appendChild(child) { this.children.push(child); },
+      replaceChildren() { this.children = []; },
+      get valueAsNumber() { return Number(this.value); },
+    };
+  }
+  const elements = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, element());
+    return elements.get(id);
+  };
+  let worker, select, draws = 0;
+  class Worker {
+    constructor() { worker = this; }
+    postMessage(data) { this.request = data; }
+    terminate() {}
+  }
+  const context = vm.createContext({
+    document:{getElementById:get, createElementNS:element, querySelectorAll:()=>[], addEventListener(){}},
+    window:{addEventListener(){}}, Worker, AbortController, URLSearchParams,
+    FormData:class extends URLSearchParams { constructor() { super({geometry:"auto"}); } },
+    ImageData:class {},
+    createViewport:({onSelect}) => { select = onSelect; return {clear(){},setImage(){draws++;}}; },
+    fetch:async () => ({ok:true,json:async()=>({x:2,y:2,k:2,header:0,packed12:false,bits_per_sample:8,rgb:[0,1,1]})}),
+    clearTimeout, setTimeout,
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../web/app.js"), "utf8"), context);
+  const file = new Blob([new Uint8Array(8)]);
+  file.name = "test.rww";
+  get("lower").value = "0";
+  get("upper").value = "100";
+  get("chart").setAttribute("aria-expanded","false");
+  context.selectFile(file);
+  await new Promise(resolve => setImmediate(resolve));
+  worker.onmessage({data:{id:worker.request.id,pixels:new Uint8ClampedArray(16)}});
+  assert.equal(draws,1);
+
+  select(0,0);
+  worker.onmessage({data:{action:"spectrum",id:worker.request.id,x:0,y:0,spectrum:[8,32]}});
+  const oldCurve = get("plot").children;
+  select(1,1);
+  assert.equal(get("plot").children,oldCurve);
+  const latest = worker.request.id;
+  worker.onmessage({data:{action:"spectrum",id:latest-1,x:0,y:0,spectrum:[99,99]}});
+  assert.equal(get("plot").children,oldCurve);
+  worker.onmessage({data:{action:"spectrum",id:latest,x:1,y:1,spectrum:[4,16]}});
+  assert.equal(get("spectrum-title").textContent,"Сигнатура · X 1 · Y 1");
+  get("chart").onclick();
+  assert.equal(get("chart").getAttribute("aria-expanded"),"true");
+  assert.equal(get("plot").getAttribute("viewBox"),"0 0 640 250");
+  get("chart").onkeydown({key:"Escape",preventDefault(){},stopPropagation(){}});
+  assert.equal(get("chart").getAttribute("aria-expanded"),"false");
+  assert.equal(get("plot").getAttribute("viewBox"),"0 0 320 110");
+  assert.equal(draws,1);
 });

@@ -9,13 +9,13 @@ const derived = {
 };
 let active, generation = 0, selection;
 let layerRequest = 0, spectrumRequest = 0, timer;
+let pixelSpectrum = null;
 function selectPixel(x, y) {
   if (!active?.visible || !active.worker) return;
   const id = ++spectrumRequest;
   byId("chart").hidden = false;
-  byId("spectrum-title").textContent = "Сигнатура · X " + x + " · Y " + y;
-  byId("plot").replaceChildren();
-  byId("spectrum-status").textContent = "Читаем значения отсчётов…";
+  byId("chart").setAttribute("aria-busy", "true");
+  byId("spectrum-status").textContent = "";
   active.worker.postMessage({ action: "spectrum", id, x, y });
 }
 function drawSpectrum(values) {
@@ -27,17 +27,40 @@ function drawSpectrum(values) {
     if (label !== undefined) el.textContent = label;
     plot.appendChild(el);
   }
+  const expanded = byId("chart").getAttribute("aria-expanded") === "true";
+  const width = expanded ? 640 : 320, height = expanded ? 250 : 110;
+  plot.setAttribute("viewBox", "0 0 " + width + " " + height);
+  const xStart = 36, xEnd = width - 6, baseline = height - 12;
   const ceiling = Math.max(1, Math.ceil(Math.max(...values)));
-  const y = value => 110 - value / ceiling * 98;
+  const y = value => baseline - value / ceiling * (height - 24);
   for (const value of [0, ceiling / 2, ceiling]) {
-    add("line", {x1:37, x2:636, y1:y(value), y2:y(value), stroke:"#d6dfe6"});
-    add("text", {x:30, y:y(value)+4, "text-anchor":"end", "font-size":11, fill:"#52616e"}, String(value));
+    add("line", { x1:xStart, x2:xEnd, y1:y(value), y2:y(value), stroke:"#d6dfe6" });
+    add("text", { x:xStart - 6, y:y(value) + 4, "text-anchor":"end",
+      "font-size":expanded ? 13 : 11, fill:"#52616e" }, String(value));
   }
-  const points = values.map((value, i) => (37 + i * 599 / (values.length - 1)) + "," + y(value)).join(" ");
-  add("polygon", {points:"37,110 " + points + " 636,110", fill:"#244e73", opacity:0.10});
-  add("polyline", {points, fill:"none", stroke:"#244e73", "stroke-width":2.5});
+  const points = values.map((value, i) => (xStart + i * (xEnd - xStart) / (values.length - 1)) + "," + y(value)).join(" ");
+  add("polygon", { points:xStart + "," + baseline + " " + points + " " + xEnd + "," + baseline, fill:"#244e73", opacity:0.10 });
+  add("polyline", { points, fill:"none", stroke:"#244e73", "stroke-width":expanded ? 2 : 1.5 });
   byId("last-channel").textContent = "Канал " + values.length;
 }
+function expandSpectrum(expanded) {
+  const chart = byId("chart");
+  chart.setAttribute("aria-expanded", String(expanded));
+  const label = expanded ? "Свернуть спектральную сигнатуру" : "Развернуть спектральную сигнатуру";
+  chart.setAttribute("aria-label", label);
+  chart.title = label;
+  byId("spectrum-action").textContent = expanded ? "⤡" : "⤢";
+  if (pixelSpectrum) drawSpectrum(pixelSpectrum.values);
+}
+byId("chart").onclick = () => expandSpectrum(byId("chart").getAttribute("aria-expanded") !== "true");
+byId("chart").onkeydown = event => {
+  if (event.key === "Escape" && byId("chart").getAttribute("aria-expanded") === "true") {
+    event.preventDefault();
+    event.stopPropagation();
+    expandSpectrum(false);
+  }
+};
+document.addEventListener("keydown", byId("chart").onkeydown);
 function showStatus(message, error = false) {
   byId("status").textContent = message;
   byId("status").classList.toggle("error", error);
@@ -67,7 +90,12 @@ function reset() {
   layerRequest++;
   viewport.clear();
   byId("layers").disabled = byId("analyze").disabled = byId("save-png").disabled = true;
+  pixelSpectrum = null;
   byId("chart").hidden = byId("download").hidden = true;
+  byId("chart").setAttribute("aria-busy", "false");
+  byId("plot").replaceChildren();
+  byId("spectrum-status").textContent = "";
+  expandSpectrum(false);
   byId("result-tools").hidden = true;
   byId("layers").hidden = true;
   byId("image-empty").hidden = false;
@@ -154,8 +182,13 @@ function render() {
         if (active !== current) return;
         if (data.action === "spectrum") {
           if (data.id !== spectrumRequest) return;
+          byId("chart").setAttribute("aria-busy", "false");
           byId("spectrum-status").textContent = data.error || "";
-          if (data.spectrum) drawSpectrum(data.spectrum);
+          if (data.spectrum) {
+            pixelSpectrum = { values: data.spectrum, x: data.x, y: data.y };
+            byId("spectrum-title").textContent = "Сигнатура · X " + data.x + " · Y " + data.y;
+            drawSpectrum(data.spectrum);
+          }
           return;
         }
         if (data.id !== layerRequest) return;

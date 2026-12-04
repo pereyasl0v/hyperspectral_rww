@@ -80,20 +80,24 @@ function createViewport({ onSelect = () => {} } = {}) {
     if (reset || changed) { selected = null; get("pixel-marker").hidden = true; }
     width = drawable.width;
     height = drawable.height;
-    canvas.width = width;
-    canvas.height = height;
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
     const ctx = canvas.getContext("2d");
     if (drawable instanceof ImageData) ctx.putImageData(drawable, 0, 0);
     else ctx.drawImage(drawable, 0, 0);
     const ratio = Math.min(152 / width, 220 / height);
-    mini.width = Math.max(1, Math.round(width * ratio));
-    mini.height = Math.max(1, Math.round(height * ratio));
+    const miniWidth = Math.max(1, Math.round(width * ratio));
+    const miniHeight = Math.max(1, Math.round(height * ratio));
+    if (mini.width !== miniWidth) mini.width = miniWidth;
+    if (mini.height !== miniHeight) mini.height = miniHeight;
     map.style.width = mini.width + 2 + "px";
     map.style.height = mini.height + 2 + "px";
     mini.getContext("2d").drawImage(canvas, 0, 0, mini.width, mini.height);
     canvas.hidden = map.hidden = false;
     get("view-controls").disabled = false;
     get("empty").hidden = true;
+    previousWidth = stage.clientWidth;
+    previousHeight = stage.clientHeight;
     if (reset || changed) { if (height > width * 2) fitWidth(); else fit(); }
     else paint();
   }
