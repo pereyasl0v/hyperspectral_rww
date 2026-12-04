@@ -26,15 +26,15 @@ UPPER_PERCENTILE = 98.0
 ANOMALY_PERCENTILE = 98.0
 
 
-def analyze_rww(path: Path, output: Path, config: RWWConfig, *,
+def analyze_rww(path: Path, output: Path, config: RWWConfig | None = None, *,
                 lower: float = LOWER_PERCENTILE, upper: float = UPPER_PERCENTILE,
-                anomaly: float = ANOMALY_PERCENTILE) -> dict:
+                anomaly: float = ANOMALY_PERCENTILE,
+                preview: tuple[int, int, int] | None = None) -> dict:
     """Рассчитать изображения и массивы в указанном каталоге."""
-    if config.x_size < 1 or config.k_size < 2:
-        raise ValueError("Нужны минимум один столбец и два спектральных канала")
     if not 0 <= lower < upper <= 100 or not 0 < anomaly < 100:
         raise ValueError("Проверьте границы процентилей")
     rww = read_rww(path, config)
+    config = rww.config
     frames = split_frames(rww.payload, config.x_size, config.k_size)
     del rww
     cube = frames_to_cube(frames, config.x_size, config.k_size)
@@ -52,6 +52,13 @@ def analyze_rww(path: Path, output: Path, config: RWWConfig, *,
         mean_image += channel
     mean_image /= k
     save_grayscale_image(mean_image, visual / "mean_spectrum.png")
+
+    if preview is not None:
+        number, black, white = preview
+        if not (1 <= number <= k and black < white):
+            raise ValueError("Проверьте номер канала и окно яркости")
+        raw_channel = cube[:, :, number - 1].astype(np.float32)
+        save_grayscale_image((raw_channel - black) / (white - black), visual / "preview.png")
 
     rgb = build_rgb_image(cube, wavelength_min_nm=490, wavelength_max_nm=1000)
     normalized_rgb = np.stack(
@@ -75,7 +82,7 @@ def analyze_rww(path: Path, output: Path, config: RWWConfig, *,
 
 
 def main() -> None:
-    result = analyze_rww(INPUT_FILE, OUTPUT_DIR, RWWConfig())
+    result = analyze_rww(INPUT_FILE, OUTPUT_DIR)
     print(f"Куб [Y, X, K]: {result['y']} × {result['x']} × {result['k']}")
     print(f"Выделено пикселей: {result['count']}. Результат: {OUTPUT_DIR.resolve()}")
 

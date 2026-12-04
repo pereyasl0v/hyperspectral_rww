@@ -5,6 +5,7 @@ const preset = byId("preset");
 const channel = byId("channel");
 const image = byId("preview");
 const modes = {
+  "Окно RAW": "visualization/preview.png",
   "RGB": "visualization/rgb.png",
   "Канал": null,
   "Среднее": "visualization/mean_spectrum.png",
@@ -29,7 +30,13 @@ for (const event of ["dragenter", "dragover", "dragleave", "drop"]) {
   });
 }
 preset.onchange = () => {
-  if (preset.value) [byId("x").value, byId("k").value] = preset.value.split(",");
+  const auto = preset.value === "auto";
+  byId("manual-geometry").disabled = byId("manual-geometry").hidden = auto;
+  if (!auto && preset.value) [byId("x").value, byId("k").value] = preset.value.split(",");
+};
+byId("view").onchange = () => {
+  const hide = byId("view").value !== "channel";
+  byId("preview-settings").disabled = byId("preview-settings").hidden = hide;
 };
 for (const field of ["x", "k"]) {
   byId(field).oninput = () => {
@@ -40,11 +47,12 @@ for (const field of ["x", "k"]) {
 
 function showMode() {
   for (const button of document.querySelectorAll(".views button")) {
-    button.setAttribute("aria-pressed", String(button.textContent === mode));
+    button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
   }
   byId("channel-tools").hidden = mode !== "Канал";
   byId("channel-value").value = channel.value;
   image.alt = mode === "Канал" ? "Спектральный канал " + channel.value : mode;
+  if (mode === "Окно RAW") image.alt = "Канал " + result.preview[0] + " в заданном окне RAW";
   image.hidden = false;
   byId("image-error").hidden = true;
   const path = modes[mode] ?? ("visualization/channels/channel_" + channel.value.padStart(2, "0") + ".png");
@@ -52,6 +60,7 @@ function showMode() {
 }
 for (const name of Object.keys(modes)) {
   const button = document.createElement("button");
+  button.dataset.mode = name;
   button.textContent = name;
   button.onclick = () => { mode = name; showMode(); };
   document.querySelector(".views").appendChild(button);
@@ -111,7 +120,9 @@ async function run(demo) {
   status(demo ? "Рассчитываем демопример…" : "Проверяем параметры файла…");
   try {
     if (!demo) {
-      await requestJson("/validate?" + params + "&size=" + file.size);
+      const bytes = new Uint8Array(await file.slice(0, 32).arrayBuffer());
+      const prefix = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+      await requestJson("/validate?" + params + "&size=" + file.size + "&prefix=" + prefix);
       status("Обрабатываем файл…");
     }
     result = await requestJson(demo ? "/demo" : "/analyze?" + params, {
@@ -121,8 +132,15 @@ async function run(demo) {
       byId(id).textContent = value.toLocaleString("ru-RU");
     }
     channel.max = result.k;
-    channel.value = 1;
-    mode = "RGB";
+    const previewButton = document.querySelector('[data-mode="Окно RAW"]');
+    previewButton.hidden = !result.preview;
+    if (result.preview) {
+      const [number, black, white] = result.preview;
+      previewButton.textContent = "Канал " + number + " · RAW " + black + "–" + white;
+    }
+    channel.value = result.preview?.[0] || 1;
+    mode = result.preview ? "Окно RAW" : "RGB";
+    byId("dataset").textContent = title + " · " + result.encoding;
     showMode();
     drawSpectrum(result.spectrum);
     byId("output").hidden = byId("download").hidden = false;

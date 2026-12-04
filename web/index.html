@@ -30,12 +30,14 @@
               <small>или перетащите сюда · до 256 МиБ</small>
               <input type="file" id="source" accept=".rww" required aria-label="Выберите RWW-файл">
             </label>
-            <label class="field">Геометрия кадра<select id="preset">
+            <label class="field">Геометрия кадра<select id="preset" name="geometry">
+                <option value="auto" selected>Из заголовка RWW</option>
                 <option value="1392,128">1392 × 128</option>
                 <option value="696,64">696 × 64</option>
                 <option value="">Свои размеры</option>
               </select>
             </label>
+            <fieldset id="manual-geometry" hidden disabled>
             <div class="pair">
               <label class="field">Ширина X<input id="x" name="x" type="number" value="1392" required min="1" max="16384">
               </label>
@@ -44,6 +46,20 @@
             </div>
             <label class="field">Заголовок, байт<input name="header" type="number" value="1024" min="0" required>
             </label>
+            </fieldset>
+            <label class="field">Начальный вид<select id="view" name="view">
+                <option value="reference">Как на образце для RAW12</option>
+                <option value="channel">Канал и окно RAW</option>
+                <option value="rgb">RGB</option>
+              </select>
+            </label>
+            <fieldset id="preview-settings" hidden disabled>
+              <label class="field">Номер канала<input name="number" type="number" min="1" max="512" value="97" required></label>
+              <div class="pair">
+                <label class="field">Чёрный, RAW<input name="black" type="number" min="0" max="65534" value="89" required></label>
+                <label class="field">Белый, RAW<input name="white" type="number" min="1" max="65535" value="163" required></label>
+              </div>
+            </fieldset>
             <details>
               <summary>Параметры анализа</summary>
               <p>Процентили яркости для визуализации</p>

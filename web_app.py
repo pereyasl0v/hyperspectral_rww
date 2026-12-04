@@ -17,7 +17,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 import numpy as np
 
 from main import analyze_rww, LOWER_PERCENTILE, UPPER_PERCENTILE, ANOMALY_PERCENTILE
-from rww_reader import RWWConfig
+from rww_reader import RWWConfig, detect_config
 
 ASSETS = Path(__file__).with_name("web")
 MAX_UPLOAD = 256 * 1024**2
@@ -47,7 +47,7 @@ def demo_rww(path):
     return RWWConfig(header_size=0, x_size=x_size, k_size=k_size)
 
 
-def read_parameters(query, size):
+def read_parameters(query, size, prefix=b""):
     defaults = RWWConfig()
     args = parse_qs(query, keep_blank_values=True)
     try:
@@ -59,19 +59,27 @@ def read_parameters(query, size):
         anomaly = float(args.get("anomaly", [ANOMALY_PERCENTILE])[0])
     except ValueError:
         raise ValueError("Параметры должны быть числами") from None
+    detected = detect_config(prefix)
+    if args.get("geometry") == ["auto"]:
+        if detected is None:
+            raise ValueError("Не удалось распознать заголовок. Выберите профиль или задайте геометрию вручную.")
+        header, x, k = detected.header_size, detected.x_size, detected.k_size
+    elif detected and (header, x, k) != (detected.header_size, detected.x_size, detected.k_size):
+        raise ValueError(f"В заголовке указано {detected.x_size} × {detected.k_size}. Выберите геометрию из заголовка.")
+    config = detected or RWWConfig(header, x, k)
     if not (1 <= x <= 16_384 and 2 <= k <= 512):
         raise ValueError("Допустимая ширина X — 1–16384, число каналов K — 2–512")
     if not 0 <= header < size:
         raise ValueError(f"Файл — {size} байт. Заголовок должен быть от 0 до {size - 1} байт."
                          if size else "Выбран пустой файл")
     raw_size = size - header
-    frame_size = x * k
+    frame_size = config.frame_bytes
     frames, remainder = divmod(raw_size, frame_size)
     if remainder or not frames:
         message = (f"Файл — {size} байт, заголовок — {header}, RAW — {raw_size}. "
                    f"При {x} × {k} кадр занимает {frame_size} байт. "
                    f"Полных кадров — {frames}, остаток — {remainder} байт.")
-        for width, channels in ((1392, 128), (696, 64)):
+        for width, channels in (() if detected else ((1392, 128), (696, 64))):
             rows, tail = divmod(raw_size, width * channels)
             if not tail and 0 < rows <= 65_535 and 2 <= rows * width <= MAX_PIXELS:
                 message += (f" По длине подходит профиль {width} × {channels} ({rows} кадров)."
@@ -84,7 +92,19 @@ def read_parameters(query, size):
         raise ValueError("Допустимо от 2 до 4 млн пикселей и до 65535 кадров")
     if not 0 <= lower < upper <= 100 or not 0 < anomaly < 100:
         raise ValueError("Нужны 0 ≤ нижний < верхний ≤ 100 и 0 < порог аномалий < 100")
-    return RWWConfig(header, x, k), dict(lower=lower, upper=upper, anomaly=anomaly)
+    preview = None
+    if args.get("view") == ["channel"]:
+        try:
+            preview = tuple(int(args[name][0]) for name in ("number", "black", "white"))
+        except (KeyError, ValueError):
+            raise ValueError("Укажите канал и обе границы яркости RAW") from None
+        number, black, white = preview
+        if not (1 <= number <= k and 0 <= black < white <= 65535):
+            raise ValueError(f"Канал должен быть в диапазоне 1–{k}, окно RAW — от 0 до 65535")
+    elif args.get("view") == ["reference"] and config.packed12 and (x, k) == (1392, 128):
+        # Окно отображения из сопоставления с эталонным снимком. Расчёты используют исходный RAW.
+        preview = (97, 89, 163)
+    return config, dict(lower=lower, upper=upper, anomaly=anomaly, preview=preview)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -130,14 +150,17 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 <= size <= MAX_UPLOAD:
                 return self.json(413, {"error": "Максимальный размер файла — 256 МиБ"})
             try:
-                read_parameters(url.query, size)
+                text = parse_qs(url.query).get("prefix", [""])[0]
+                if len(text) > 64:
+                    raise ValueError("Слишком длинный префикс заголовка")
+                read_parameters(url.query, size, bytes.fromhex(text))
             except ValueError as error:
                 return self.json(400, {"error": str(error)})
             return self.json(200, {"ok": True})
         if path in STATIC:
             name, mime = STATIC[path]
             return self.file(ASSETS / name, mime)
-        match = re.fullmatch(r"/results/([0-9a-f]{32})/(archive\.zip|visualization/(?:rgb|mean_spectrum|channels/channel_\d{2,3})\.png|mahalanobis/mahalanobis_(?:distance|anomalies_red)\.png)", path)
+        match = re.fullmatch(r"/results/([0-9a-f]{32})/(archive\.zip|visualization/(?:rgb|preview|mean_spectrum|channels/channel_\d{2,3})\.png|mahalanobis/mahalanobis_(?:distance|anomalies_red)\.png)", path)
         if not match:
             return self.send_error(404)
         key, name = match.groups()
@@ -197,9 +220,12 @@ class Handler(BaseHTTPRequestHandler):
                             raise ValueError("Файл загружен не полностью")
                         stream.write(chunk)
                         remaining -= len(chunk)
-                config, params = read_parameters(url.query, size)
+                with source.open("rb") as stream:
+                    config, params = read_parameters(url.query, size, stream.read(32))
             result = analyze_rww(source, folder / "output", config, **params)
             source.unlink()
+            result["encoding"] = "RAW12" if config.packed12 else "RAW8"
+            result["preview"] = params.get("preview")
             result["base"] = f"/results/{key}/"
         except (ValueError, OSError, np.linalg.LinAlgError) as error:
             shutil.rmtree(folder, ignore_errors=True)

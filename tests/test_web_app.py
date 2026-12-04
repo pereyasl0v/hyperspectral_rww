@@ -4,6 +4,7 @@ from functools import partial
 from http.server import ThreadingHTTPServer
 import io
 import json
+from struct import pack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -32,6 +33,24 @@ class WebAnalysisTests(unittest.TestCase):
         req = Request(self.url + path, data=body, headers={"X-RWW-Client": "web"})
         with urlopen(req, timeout=30) as response:
             return response.read()
+
+    def test_packed12_upload_and_window(self):
+        # 0xABC, 0x123, 0x000, 0xFFF. Первые два отсчёта — канал 1.
+        prefix = pack("<8I", 1024, 0, 0, 6, 0, 0, 2, 2)
+        raw = prefix.ljust(1024, b"\0") + bytes.fromhex("AB 12 3C 00 FF F0")
+        query = "geometry=auto&view=channel&number=1&black=0&white=4095"
+        self.assertTrue(json.loads(self.request(
+            f"/validate?{query}&size={len(raw)}&prefix={prefix.hex()}"))["ok"])
+        result = json.loads(self.request("/analyze?" + query, raw))
+        self.assertEqual(result["encoding"], "RAW12")
+        self.assertEqual((result["x"], result["y"], result["k"]), (2, 1, 2))
+        np.testing.assert_array_equal(result["spectrum"], [(0xABC + 0x123) / 2, 4095 / 2])
+        with Image.open(io.BytesIO(self.request(result["base"] + "visualization/preview.png"))) as image:
+            np.testing.assert_array_equal(np.asarray(image), [[171, 18]])
+        with self.assertRaises(HTTPError) as truncated:
+            self.request("/analyze?" + query, raw[:-1])
+        self.assertEqual(truncated.exception.code, 400)
+        self.assertNotIn("По длине подходит", json.load(truncated.exception)["error"])
 
     def test_analysis_and_export(self):
         rng = np.random.default_rng(23)
