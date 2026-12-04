@@ -76,7 +76,7 @@ function reset() {
   byId("analyze").textContent = "Рассчитать";
   byId("analyze").setAttribute("aria-busy", "false");
   byId("layer-name").textContent = "—";
-  byId("analysis-status").textContent = "Сначала откройте изображение.";
+  byId("analysis-status").textContent = "";
   byId("file-info").textContent = "";
   showStatus("");
 }
@@ -123,9 +123,8 @@ function syncControls() {
   byId("channel-tools").hidden = !channel;
   byId("contrast-tools").hidden = !channel && !rgb;
   byId("stretch").hidden = rgb;
-  byId("raw-window").hidden = byId("window-note").hidden = !manual;
+  byId("raw-window").hidden = !manual;
   byId("percentile-tools").hidden = manual;
-  byId("rgb-note").hidden = !rgb;
   byId("band-total").textContent = "из " + active.meta.k;
   byId("band-prev").disabled = byId("band").valueAsNumber <= 1;
   byId("band-next").disabled = byId("band").valueAsNumber >= active.meta.k;
@@ -191,7 +190,7 @@ async function openFile(file, title, version) {
       (file.size / 1024 ** 2).toLocaleString("ru-RU", { maximumFractionDigits: 1 }) + " МиБ";
     byId("layers").disabled = byId("layers").hidden = false;
     byId("image-empty").hidden = true;
-    byId("analysis-status").textContent = "Расчёт запускается по кнопке.";
+    byId("analysis-status").textContent = "";
     byId("geometry-info").textContent = meta.x + " × " + meta.y + " пикс. · " + meta.k + " каналов · " + meta.bits_per_sample + " бит на отсчёт";
     byId("band-max").textContent = meta.k;
     byId("band").max = byId("band-slider").max = meta.k;
@@ -321,3 +320,18 @@ byId("save-png").onclick = () => {
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   });
 };
+
+
+// Справка открывается с клавиатуры и закрывается по Escape или щелчку вне блока.
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape") return;
+  for (const info of document.querySelectorAll("details.info[open]")) {
+    if (info.contains(document.activeElement)) info.querySelector("summary").focus();
+    info.open = false;
+  }
+});
+document.addEventListener("click", event => {
+  for (const info of document.querySelectorAll("details.info[open]")) {
+    if (!info.contains(event.target)) info.open = false;
+  }
+});
