@@ -30,12 +30,12 @@ function drawSpectrum(values) {
   const ceiling = Math.max(1, Math.ceil(Math.max(...values)));
   const y = value => 110 - value / ceiling * 98;
   for (const value of [0, ceiling / 2, ceiling]) {
-    add("line", {x1:37, x2:636, y1:y(value), y2:y(value), stroke:"#d9e3dc"});
-    add("text", {x:30, y:y(value)+4, "text-anchor":"end", "font-size":11, fill:"#526b62"}, String(value));
+    add("line", {x1:37, x2:636, y1:y(value), y2:y(value), stroke:"#d6dfe6"});
+    add("text", {x:30, y:y(value)+4, "text-anchor":"end", "font-size":11, fill:"#52616e"}, String(value));
   }
   const points = values.map((value, i) => (37 + i * 599 / (values.length - 1)) + "," + y(value)).join(" ");
-  add("polygon", {points:"37,110 " + points + " 636,110", fill:"#72bd9a", opacity:0.18});
-  add("polyline", {points, fill:"none", stroke:"#13735d", "stroke-width":2.5});
+  add("polygon", {points:"37,110 " + points + " 636,110", fill:"#244e73", opacity:0.10});
+  add("polyline", {points, fill:"none", stroke:"#244e73", "stroke-width":2.5});
   byId("last-channel").textContent = "Канал " + values.length;
 }
 function showStatus(message, error = false) {
