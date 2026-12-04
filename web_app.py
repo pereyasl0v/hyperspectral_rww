@@ -1,0 +1,244 @@
+"""Локальное веб-приложение. Запуск: python web_app.py"""
+
+import argparse
+from functools import partial
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import re
+import secrets
+import shutil
+from tempfile import TemporaryDirectory
+from threading import Lock
+from urllib.parse import parse_qs, urlsplit
+from zipfile import ZipFile, ZIP_DEFLATED
+
+import numpy as np
+
+from main import analyze_rww, LOWER_PERCENTILE, UPPER_PERCENTILE, ANOMALY_PERCENTILE
+from rww_reader import RWWConfig, detect_config
+from visualization.rgb_builder import rgb_indices
+
+ASSETS = Path(__file__).with_name("web")
+MAX_UPLOAD = 256 * 1024**2
+MAX_PIXELS = 4_000_000
+KEEP_RESULTS = 3
+STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
+          "/preview.js": ("preview.js", "text/javascript"),
+          "/viewport.js": ("viewport.js", "text/javascript"),
+          "/app.css": ("app.css", "text/css"), "/app.js": ("app.js", "text/javascript")}
+
+
+def read_parameters(query, size, prefix=b""):
+    defaults = RWWConfig()
+    args = parse_qs(query, keep_blank_values=True)
+    try:
+        x = int(args.get("x", [defaults.x_size])[0])
+        k = int(args.get("k", [defaults.k_size])[0])
+        header = int(args.get("header", [defaults.header_size])[0])
+        lower = float(args.get("lower", [LOWER_PERCENTILE])[0])
+        upper = float(args.get("upper", [UPPER_PERCENTILE])[0])
+        anomaly = float(args.get("anomaly", [ANOMALY_PERCENTILE])[0])
+    except ValueError:
+        raise ValueError("Параметры должны быть числами") from None
+    detected = detect_config(prefix)
+    if args.get("geometry") == ["auto"]:
+        if detected is None:
+            raise ValueError("Не удалось распознать заголовок. Выберите профиль или задайте геометрию вручную.")
+        header, x, k = detected.header_size, detected.x_size, detected.k_size
+    elif detected and (header, x, k) != (detected.header_size, detected.x_size, detected.k_size):
+        raise ValueError(f"В заголовке указано {detected.x_size} × {detected.k_size}. Выберите геометрию из заголовка.")
+    config = detected or RWWConfig(header, x, k)
+    if not (1 <= x <= 16_384 and 2 <= k <= 512):
+        raise ValueError("Допустимая ширина X — 1–16384, число каналов K — 2–512")
+    if not 0 <= header < size:
+        raise ValueError(f"Файл — {size} байт. Заголовок должен быть от 0 до {size - 1} байт."
+                         if size else "Выбран пустой файл")
+    raw_size = size - header
+    frame_size = config.frame_bytes
+    frames, remainder = divmod(raw_size, frame_size)
+    if remainder or not frames:
+        message = (f"Файл — {size} байт, заголовок — {header}, RAW — {raw_size}. "
+                   f"При {x} × {k} кадр занимает {frame_size} байт. "
+                   f"Полных кадров — {frames}, остаток — {remainder} байт.")
+        for width, channels in (() if detected else ((1392, 128), (696, 64))):
+            rows, tail = divmod(raw_size, width * channels)
+            if not tail and 0 < rows <= 65_535 and 2 <= rows * width <= MAX_PIXELS:
+                message += (f" По длине подходит профиль {width} × {channels} ({rows} кадров)."
+                            " Выберите его, если он соответствует настройкам съёмки.")
+                break
+        else:
+            message += " Сверьте X, K и размер заголовка с настройками съёмки."
+        raise ValueError(message)
+    if not 2 <= frames * x <= MAX_PIXELS or frames > 65_535:
+        raise ValueError("Допустимо от 2 до 4 млн пикселей и до 65535 кадров")
+    if not 0 <= lower < upper <= 100 or not 0 < anomaly < 100:
+        raise ValueError("Нужны 0 ≤ нижний < верхний ≤ 100 и 0 < порог аномалий < 100")
+    preview = None
+    if args.get("view") == ["channel"]:
+        try:
+            preview = tuple(int(args[name][0]) for name in ("number", "black", "white"))
+        except (KeyError, ValueError):
+            raise ValueError("Укажите канал и обе границы яркости RAW") from None
+        number, black, white = preview
+        if not (1 <= number <= k and 0 <= black < white <= 65535):
+            raise ValueError(f"Канал должен быть в диапазоне 1–{k}, окно RAW — от 0 до 65535")
+    elif args.get("view") == ["reference"] and config.packed12 and (x, k) == (1392, 128):
+        # Окно отображения из сопоставления с эталонным снимком. Расчёты используют исходный RAW.
+        preview = (97, 89, 163)
+    return config, dict(lower=lower, upper=upper, anomaly=anomaly, preview=preview)
+
+
+class Handler(BaseHTTPRequestHandler):
+    results_lock = Lock()
+
+    def __init__(self, *args, root, **kwargs):
+        self.root = root
+        super().__init__(*args, **kwargs)
+
+    def headers_for(self, status, content_type, size, download=None):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(size))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if download:
+            self.send_header("Content-Disposition", f'attachment; filename="{download}"')
+        self.end_headers()
+
+    def json(self, status, payload):
+        if "error" in payload:
+            self.log_error("%s", payload["error"])
+        data = json.dumps(payload, ensure_ascii=False).encode()
+        self.headers_for(status, "application/json; charset=utf-8", len(data))
+        self.wfile.write(data)
+
+    def file(self, path, content_type, download=None):
+        if not path.is_file():
+            self.send_error(404)
+            return
+        with path.open("rb") as stream:
+            self.headers_for(200, content_type, path.stat().st_size, download)
+            shutil.copyfileobj(stream, self.wfile)
+
+    def do_GET(self):
+        url = urlsplit(self.path)
+        path = url.path
+        if path == "/validate":
+            try:
+                size = int(parse_qs(url.query).get("size", [""])[0])
+            except ValueError:
+                return self.json(400, {"error": "Укажите размер файла в байтах"})
+            if not 0 <= size <= MAX_UPLOAD:
+                return self.json(413, {"error": "Максимальный размер файла — 256 МиБ"})
+            try:
+                text = parse_qs(url.query).get("prefix", [""])[0]
+                if len(text) > 64:
+                    raise ValueError("Слишком длинный префикс заголовка")
+                config, params = read_parameters(url.query, size, bytes.fromhex(text))
+            except ValueError as error:
+                return self.json(400, {"error": str(error)})
+            return self.json(200, {
+                "ok": True, "x": config.x_size, "k": config.k_size,
+                "y": (size - config.header_size) // config.frame_bytes,
+                "header": config.header_size, "packed12": config.packed12,
+                "bits_per_sample": config.bits_per_sample,
+                "rgb": rgb_indices(config.k_size, 490, 1000), "preview": params["preview"],
+            })
+        if path in STATIC:
+            name, mime = STATIC[path]
+            return self.file(ASSETS / name, mime)
+        match = re.fullmatch(r"/results/([0-9a-f]{32})/(archive\.zip|visualization/(?:rgb|preview|mean_spectrum|channels/channel_\d{2,3})\.png|mahalanobis/mahalanobis_(?:distance|anomalies_red)\.png)", path)
+        if not match:
+            return self.send_error(404)
+        key, name = match.groups()
+        with self.results_lock:
+            self.serve_result(key, name)
+
+    def serve_result(self, key, name):
+        folder = self.root / key
+        if not folder.is_dir():
+            return self.send_error(404)
+        if name == "archive.zip":
+            archive = folder / name
+            if not archive.exists():
+                partial_archive = archive.with_suffix(".tmp")
+                with ZipFile(partial_archive, "w", ZIP_DEFLATED, compresslevel=1) as bundle:
+                    for entry in sorted((folder / "output").rglob("*")):
+                        if entry.is_file():
+                            bundle.write(entry, entry.relative_to(folder / "output"))
+                partial_archive.replace(archive)
+            return self.file(archive, "application/zip", "rww-results.zip")
+        self.file(folder / "output" / name, "image/png")
+
+    def do_POST(self):
+        url = urlsplit(self.path)
+        if url.path != "/analyze":
+            return self.send_error(404)
+        # Пользовательский заголовок разрешает запуск только со страницы приложения.
+        local_hosts = {f"{host}:{self.server.server_port}" for host in ("127.0.0.1", "localhost")}
+        if self.server.server_port == 80:
+            local_hosts.update(("127.0.0.1", "localhost"))
+        if self.headers.get("Host") not in local_hosts or self.headers.get("X-RWW-Client") != "web":
+            return self.json(403, {"error": "Откройте страницу приложения"})
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return self.json(400, {"error": "Некорректный размер запроса"})
+        if not 0 <= size <= MAX_UPLOAD:
+            return self.json(413, {"error": "Максимальный размер файла — 256 МиБ"})
+        with self.results_lock:
+            self.process_upload(url, size)
+
+    def process_upload(self, url, size):
+        key = secrets.token_hex(16)
+        folder = self.root / key
+        folder.mkdir()
+        source = folder / "input.rww"
+        try:
+            with source.open("wb") as stream:
+                remaining = size
+                while remaining:
+                    chunk = self.rfile.read(min(remaining, 1024**2))
+                    if not chunk:
+                        raise ValueError("Файл загружен не полностью")
+                    stream.write(chunk)
+                    remaining -= len(chunk)
+            with source.open("rb") as stream:
+                config, params = read_parameters(url.query, size, stream.read(32))
+            result = analyze_rww(source, folder / "output", config, **params)
+            source.unlink()
+            result["bits_per_sample"] = config.bits_per_sample
+            result["encoding"] = "RAW12" if config.packed12 else "RAW8"
+            result["preview"] = params.get("preview")
+            result["base"] = f"/results/{key}/"
+        except (ValueError, OSError, np.linalg.LinAlgError) as error:
+            shutil.rmtree(folder, ignore_errors=True)
+            if isinstance(error, ValueError):
+                return self.json(400, {"error": str(error)})
+            self.log_error("Ошибка обработки: %s", error)
+            return self.json(500, {"error": "Не удалось завершить обработку файла"})
+        previous = sorted((p for p in self.root.iterdir() if p != folder),
+                          key=lambda p: p.stat().st_mtime, reverse=True)
+        for old in previous[KEEP_RESULTS - 1:]:
+            shutil.rmtree(old)
+        self.json(HTTPStatus.OK, result)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8000)
+    args = parser.parse_args()
+    with TemporaryDirectory(prefix="rww-") as root:
+        handler = partial(Handler, root=Path(root))
+        with ThreadingHTTPServer(("127.0.0.1", args.port), handler) as server:
+            print(f"Откройте http://127.0.0.1:{server.server_port}", flush=True)
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+
+
+if __name__ == "__main__":
+    main()
