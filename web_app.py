@@ -59,11 +59,27 @@ def read_parameters(query, size):
         anomaly = float(args.get("anomaly", [ANOMALY_PERCENTILE])[0])
     except ValueError:
         raise ValueError("Параметры должны быть числами") from None
-    if not (1 <= x <= 16_384 and 2 <= k <= 512 and 0 <= header < size):
-        raise ValueError("Проверьте ширину (1–16384), каналы (2–512) и размер заголовка")
-    frames, remainder = divmod(size - header, x * k)
+    if not (1 <= x <= 16_384 and 2 <= k <= 512):
+        raise ValueError("Допустимая ширина X — 1–16384, число каналов K — 2–512")
+    if not 0 <= header < size:
+        raise ValueError(f"Файл — {size} байт. Заголовок должен быть от 0 до {size - 1} байт."
+                         if size else "Выбран пустой файл")
+    raw_size = size - header
+    frame_size = x * k
+    frames, remainder = divmod(raw_size, frame_size)
     if remainder or not frames:
-        raise ValueError("Длина RAW не кратна полному кадру. Проверьте X, K и заголовок.")
+        message = (f"Файл — {size} байт, заголовок — {header}, RAW — {raw_size}. "
+                   f"При {x} × {k} кадр занимает {frame_size} байт. "
+                   f"Полных кадров — {frames}, остаток — {remainder} байт.")
+        for width, channels in ((1392, 128), (696, 64)):
+            rows, tail = divmod(raw_size, width * channels)
+            if not tail and 0 < rows <= 65_535 and 2 <= rows * width <= MAX_PIXELS:
+                message += (f" По длине подходит профиль {width} × {channels} ({rows} кадров)."
+                            " Выберите его, если он соответствует настройкам съёмки.")
+                break
+        else:
+            message += " Сверьте X, K и размер заголовка с настройками съёмки."
+        raise ValueError(message)
     if not 2 <= frames * x <= MAX_PIXELS or frames > 65_535:
         raise ValueError("Допустимо от 2 до 4 млн пикселей и до 65535 кадров")
     if not 0 <= lower < upper <= 100 or not 0 < anomaly < 100:
@@ -89,6 +105,8 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def json(self, status, payload):
+        if "error" in payload:
+            self.log_error("%s", payload["error"])
         data = json.dumps(payload, ensure_ascii=False).encode()
         self.headers_for(status, "application/json; charset=utf-8", len(data))
         self.wfile.write(data)
@@ -102,7 +120,20 @@ class Handler(BaseHTTPRequestHandler):
             shutil.copyfileobj(stream, self.wfile)
 
     def do_GET(self):
-        path = urlsplit(self.path).path
+        url = urlsplit(self.path)
+        path = url.path
+        if path == "/validate":
+            try:
+                size = int(parse_qs(url.query).get("size", [""])[0])
+            except ValueError:
+                return self.json(400, {"error": "Укажите размер файла в байтах"})
+            if not 0 <= size <= MAX_UPLOAD:
+                return self.json(413, {"error": "Максимальный размер файла — 256 МиБ"})
+            try:
+                read_parameters(url.query, size)
+            except ValueError as error:
+                return self.json(400, {"error": str(error)})
+            return self.json(200, {"ok": True})
         if path in STATIC:
             name, mime = STATIC[path]
             return self.file(ASSETS / name, mime)
@@ -158,7 +189,6 @@ class Handler(BaseHTTPRequestHandler):
                 config = demo_rww(source)
                 params = {}
             else:
-                config, params = read_parameters(url.query, size)
                 with source.open("wb") as stream:
                     remaining = size
                     while remaining:
@@ -167,6 +197,7 @@ class Handler(BaseHTTPRequestHandler):
                             raise ValueError("Файл загружен не полностью")
                         stream.write(chunk)
                         remaining -= len(chunk)
+                config, params = read_parameters(url.query, size)
             result = analyze_rww(source, folder / "output", config, **params)
             source.unlink()
             result["base"] = f"/results/{key}/"

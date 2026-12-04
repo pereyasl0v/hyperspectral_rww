@@ -83,24 +83,40 @@ function status(message, error = false) {
   byId("status").textContent = message;
   byId("status").classList.toggle("error", error);
 }
+async function requestJson(url, options) {
+  let response;
+  try {
+    response = await fetch(url, options);
+  } catch {
+    throw new Error("Не удалось получить ответ. Проверьте журнал локального сервера.");
+  }
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error("Не удалось прочитать ответ сервера (HTTP " + response.status + ").");
+  }
+  if (!response.ok) throw new Error(payload.error || "Ошибка сервера (HTTP " + response.status + ").");
+  return payload;
+}
+
 async function run(demo) {
   const file = source.files[0];
   if (!demo && !file) return;
-  if (!demo && file.size > 256 * 1024 ** 2) return status("Файл превышает 256 МиБ.", true);
   const title = demo ? "Демопример · синтетические данные" : file.name;
   const params = new URLSearchParams(new FormData(form));
   byId("submit").disabled = byId("demo").disabled = true;
-  status(demo ? "Рассчитываем демопример…" : "Обрабатываем файл…");
+  byId("dataset").textContent = title;
+  byId("output").hidden = byId("download").hidden = true;
+  status(demo ? "Рассчитываем демопример…" : "Проверяем параметры файла…");
   try {
-    const response = await fetch(demo ? "/demo" : "/analyze?" + params, {
+    if (!demo) {
+      await requestJson("/validate?" + params + "&size=" + file.size);
+      status("Обрабатываем файл…");
+    }
+    result = await requestJson(demo ? "/demo" : "/analyze?" + params, {
       method:"POST", headers:{"X-RWW-Client":"web"}, body:demo ? null : file,
     });
-    if (!response.ok) {
-      const problem = await response.json().catch(() => ({}));
-      throw new Error(problem.error || "Ошибка сервера (" + response.status + ")");
-    }
-    result = await response.json();
-    byId("dataset").textContent = title;
     for (const [id, value] of Object.entries({mx:result.x, my:result.y, mk:result.k, mc:result.count})) {
       byId(id).textContent = value.toLocaleString("ru-RU");
     }
@@ -113,7 +129,7 @@ async function run(demo) {
     byId("download").href = result.base + "archive.zip";
     status("");
   } catch (error) {
-    status(error instanceof TypeError ? "Сервер недоступен. Проверьте соединение и повторите анализ." : error.message, true);
+    status(error.message, true);
   } finally {
     byId("submit").disabled = byId("demo").disabled = false;
   }

@@ -68,6 +68,34 @@ class WebAnalysisTests(unittest.TestCase):
         self.assertEqual((result["x"], result["y"], result["k"]), (320, 176, 16))
         self.assertGreater(result["count"], 0)
 
+    def test_profile_hint_and_retry(self):
+        # Один кадр младшего профиля не образует полного кадра старшего.
+        size = 1024 + 696 * 64
+        query = "x=1392&k=128&header=1024"
+        with self.assertRaises(HTTPError) as invalid:
+            self.request(f"/validate?{query}&size={size}")
+        self.assertEqual(invalid.exception.code, 400)
+        message = json.load(invalid.exception)["error"]
+        for detail in ("45568", "1024", "44544", "178176", "696 × 64"):
+            self.assertIn(detail, message)
+        query = "x=696&k=64&header=1024"
+        self.assertTrue(json.loads(self.request(f"/validate?{query}&size={size}"))["ok"])
+        result = json.loads(self.request("/analyze?" + query, bytes(size)))
+        self.assertEqual((result["x"], result["y"], result["k"]), (696, 1, 64))
+
+    def test_large_invalid_upload_returns_same_detail_as_precheck(self):
+        size = 4 * 1024**2 + 1
+        query = "x=1392&k=128&header=1024"
+        errors = []
+        for path, body in ((f"/validate?{query}&size={size}", None),
+                           ("/analyze?" + query, bytes(size))):
+            with self.assertRaises(HTTPError) as invalid:
+                self.request(path, body)
+            self.assertEqual(invalid.exception.code, 400)
+            errors.append(json.load(invalid.exception)["error"])
+        self.assertEqual(*errors)
+        self.assertIn("Сверьте", errors[0])
+
     def test_invalid_geometry_and_percentiles(self):
         for query in ("x=7&k=3&header=0", "x=0&k=2&header=0",
                       "x=3&k=2&header=0&lower=98&upper=1",
