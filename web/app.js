@@ -1,5 +1,5 @@
 const byId = id => document.getElementById(id);
-const viewport = createViewport();
+const viewport = createViewport({ onSelect: selectPixel });
 const source = byId("source");
 let selectedLayer = "channel";
 const derived = {
@@ -8,7 +8,16 @@ const derived = {
   mask: "mahalanobis/mahalanobis_anomalies_red.png",
 };
 let active, generation = 0, selection;
-let layerRequest = 0, timer;
+let layerRequest = 0, spectrumRequest = 0, timer;
+function selectPixel(x, y) {
+  if (!active?.visible || !active.worker) return;
+  const id = ++spectrumRequest;
+  byId("chart").hidden = false;
+  byId("spectrum-title").textContent = "Спектральная сигнатура · X " + x + " · Y " + y;
+  byId("plot").replaceChildren();
+  byId("spectrum-status").textContent = "Читаем значения отсчётов…";
+  active.worker.postMessage({ action: "spectrum", id, x, y });
+}
 function drawSpectrum(values) {
   const plot = byId("plot");
   plot.replaceChildren();
@@ -143,7 +152,14 @@ function render() {
       const current = active;
       current.worker = new Worker("/preview.js");
       current.worker.onmessage = ({ data }) => {
-        if (active !== current || data.id !== layerRequest) return;
+        if (active !== current) return;
+        if (data.action === "spectrum") {
+          if (data.id !== spectrumRequest) return;
+          byId("spectrum-status").textContent = data.error || "";
+          if (data.spectrum) drawSpectrum(data.spectrum);
+          return;
+        }
+        if (data.id !== layerRequest) return;
         if (data.error) return showStatus(data.error, true);
         display(new ImageData(data.pixels, current.meta.x, current.meta.y), current.label);
       };
@@ -228,12 +244,12 @@ async function analyze() {
     if (current !== active) return;
     current.analysis = output;
     byId("result-tools").hidden = false;
-    byId("chart").hidden = byId("download").hidden = false;
+    byId("download").hidden = false;
     byId("download").href = output.base + "archive.zip";
     byId("analyze").textContent = "Пересчитать";
     feedback.textContent = "Выделено пикселей: " + output.count.toLocaleString("ru-RU") +
       " · процентиль " + anomaly.toLocaleString("ru-RU");
-    drawSpectrum(output.spectrum);
+
     selectedLayer = "mask";
     render();
   } catch (error) {

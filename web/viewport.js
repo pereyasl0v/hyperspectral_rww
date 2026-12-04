@@ -1,5 +1,6 @@
 /* Image coordinates are expressed in native pixels; offsets in CSS pixels. */
-function createViewport() {
+function createViewport({ onSelect = () => {} } = {}) {
+  let selected = null, origin = null, moved = false;
   const get = id => document.getElementById(id);
   const stage = get("stage"), canvas = get("raster"), mini = get("mini");
   const map = get("overview"), extent = get("extent");
@@ -22,14 +23,23 @@ function createViewport() {
     left = offset(left, w, width * scale);
     top = offset(top, h, height * scale);
     canvas.style.transform = 'translate(' + left + 'px,' + top + 'px) scale(' + scale + ')';
-    get("zoom").textContent = Math.round(scale * 100) + "%";
+    get("zoom").value = +(scale * 100).toFixed(2);
+    if (selected) {
+      get("pixel-marker").style.left = left + (selected.x + 0.5) * scale + "px";
+      get("pixel-marker").style.top = top + (selected.y + 0.5) * scale + "px";
+    }
     const sx = clamp(-left / (width * scale), 0, 1);
     const sy = clamp(-top / (height * scale), 0, 1);
     extent.style.left = sx * 100 + "%";
     extent.style.top = sy * 100 + "%";
     extent.style.width = Math.min(1, w / (width * scale)) * 100 + "%";
     extent.style.height = Math.min(1, h / (height * scale)) * 100 + "%";
-    map.hidden = width * scale <= w + 1 && height * scale <= h + 1;
+    get("vertical-nav").hidden = height * scale <= h + 1;
+    const travel = height * scale - h;
+    get("vertical-position").value = travel > 0 ? Math.round(-top / travel * 1000) : 0;
+    const first = Math.max(0, Math.floor(-top / scale));
+    const last = Math.min(height - 1, Math.ceil((h - top) / scale) - 1);
+    get("vertical-range").textContent = "Y " + first + "–" + last;
   }
   function fit() {
     if (!width) return;
@@ -46,8 +56,28 @@ function createViewport() {
     fitted = false;
     paint();
   }
+  function fitWidth() {
+    if (!width) return;
+    zoomTo(stage.clientWidth / width);
+    top = 0;
+    paint();
+  }
+  get("zoom").onchange = () => {
+    const value = get("zoom").valueAsNumber;
+    if (Number.isFinite(value) && value > 0) zoomTo(value / 100);
+    else paint();
+  };
+  get("zoom").onkeydown = e => {
+    if (e.key === "Enter") { get("zoom").onchange(); stage.focus({ preventScroll: true }); }
+    if (e.key === "Escape") { paint(); stage.focus({ preventScroll: true }); }
+  };
+  get("vertical-position").oninput = e => {
+    top = -Number(e.target.value) / 1000 * Math.max(0, height * scale - stage.clientHeight);
+    paint();
+  };
   function setImage(drawable, reset) {
     const changed = width !== drawable.width || height !== drawable.height;
+    if (reset || changed) { selected = null; get("pixel-marker").hidden = true; }
     width = drawable.width;
     height = drawable.height;
     canvas.width = width;
@@ -55,23 +85,28 @@ function createViewport() {
     const ctx = canvas.getContext("2d");
     if (drawable instanceof ImageData) ctx.putImageData(drawable, 0, 0);
     else ctx.drawImage(drawable, 0, 0);
-    const ratio = Math.min(148 / width, 88 / height);
+    const ratio = Math.min(152 / width, 220 / height);
     mini.width = Math.max(1, Math.round(width * ratio));
     mini.height = Math.max(1, Math.round(height * ratio));
     map.style.width = mini.width + 2 + "px";
     map.style.height = mini.height + 2 + "px";
     mini.getContext("2d").drawImage(canvas, 0, 0, mini.width, mini.height);
-    canvas.hidden = false;
+    canvas.hidden = map.hidden = false;
+    get("view-controls").disabled = false;
     get("empty").hidden = true;
-    if (reset || changed) fit();
+    if (reset || changed) { if (height > width * 2) fitWidth(); else fit(); }
     else paint();
   }
   function clear() {
     width = height = 0;
+    selected = null;
+    get("pixel-marker").hidden = true;
     pointers.clear();
     map.hidden = canvas.hidden = true;
     get("empty").hidden = false;
-    get("zoom").textContent = "—";
+    get("zoom").value = "";
+    get("view-controls").disabled = true;
+    get("vertical-nav").hidden = true;
     get("coords").textContent = "X — · Y —";
   }
   function coordinates(p) {
@@ -82,6 +117,7 @@ function createViewport() {
   get("minus").onclick = () => zoomTo(scale / 1.5);
   get("actual").onclick = () => zoomTo(1);
   get("fit").onclick = fit;
+  get("fit-width").onclick = fitWidth;
   stage.ondblclick = fit;
   const frame = get("frame"), full = get("fullscreen");
   full.hidden = !document.fullscreenEnabled;
@@ -103,12 +139,15 @@ function createViewport() {
   stage.onpointerdown = e => {
     if (!width || e.button !== 0 || pointers.size >= 2) return;
     stage.focus({ preventScroll: true });
+    if (pointers.size === 0) { origin = local(e); moved = false; }
+    else moved = true;
     stage.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, local(e));
   };
   stage.onpointermove = e => {
     const p = local(e), prev = pointers.get(e.pointerId);
     if (prev) {
+      if (origin && Math.hypot(p.x - origin.x, p.y - origin.y) > 4) moved = true;
       pointers.delete(e.pointerId);
       const other = pointers.values().next().value;
       if (other) {
@@ -124,12 +163,28 @@ function createViewport() {
     }
     coordinates(p);
   };
-  stage.onpointerup = stage.onpointercancel = stage.onlostpointercapture = e => pointers.delete(e.pointerId);
+  function pick(p) {
+    const x = Math.floor((p.x - left) / scale), y = Math.floor((p.y - top) / scale);
+    if (x < 0 || y < 0 || x >= width || y >= height) return;
+    selected = { x, y };
+    get("pixel-marker").hidden = false;
+    paint();
+    onSelect(x, y);
+  }
+  stage.onpointerup = e => {
+    if (pointers.has(e.pointerId) && !moved && origin) pick(origin);
+    pointers.delete(e.pointerId);
+  };
+  stage.onpointercancel = stage.onlostpointercapture = e => {
+    moved = true;
+    pointers.delete(e.pointerId);
+  };
   stage.onpointerleave = () => { get("coords").textContent = "X — · Y —"; };
   stage.onkeydown = e => {
     if (!width) return;
     const step = e.shiftKey ? 120 : 40;
     switch (e.key) {
+      case "Enter": pick(center()); break;
       case "ArrowLeft": left += step; break;
       case "ArrowRight": left -= step; break;
       case "ArrowUp": top += step; break;
@@ -137,6 +192,7 @@ function createViewport() {
       case "+": case "=": zoomTo(scale * 1.5); break;
       case "-": zoomTo(scale / 1.5); break;
       case "0": fit(); break;
+      case "w": case "W": case "ц": case "Ц": fitWidth(); break;
       case "1": zoomTo(1); break;
       default: return;
     }

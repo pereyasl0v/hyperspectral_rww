@@ -2,6 +2,14 @@
 let bytesReady;
 let geometry;
 
+function sample(bytes, index) {
+  const { header, packed12 } = geometry;
+  if (!packed12) return bytes[header + index];
+  const start = header + Math.floor(index / 2) * 3;
+  const low = bytes[start + 2];
+  return index % 2 ? (bytes[start + 1] << 4) | (low >> 4) : (bytes[start] << 4) | (low & 15);
+}
+
 function readBand(bytes, band) {
   const { x, y, k, header, packed12 } = geometry;
   const pixels = new Uint16Array(x * y);
@@ -10,14 +18,7 @@ function readBand(bytes, band) {
   for (let row = 0; row < y; row++) {
     let index = (row * k + band) * x;
     for (let col = 0; col < x; col++, index++, dest++) {
-      let value;
-      if (packed12) {
-        const start = header + Math.floor(index / 2) * 3;
-        const low = bytes[start + 2];
-        value = (index % 2) ? (bytes[start + 1] << 4) | (low >> 4) : (bytes[start] << 4) | (low & 15);
-      } else {
-        value = bytes[header + index];
-      }
+      const value = sample(bytes, index);
       pixels[dest] = value;
       hist[value]++;
     }
@@ -44,6 +45,15 @@ self.onmessage = async ({ data }) => {
       bytesReady = file.arrayBuffer().then(buffer => new Uint8Array(buffer));
     }
     const bytes = await bytesReady;
+    if (data.action === "spectrum") {
+      const { x, y } = data;
+      if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= geometry.x || y >= geometry.y)
+        throw Error("Пиксель находится вне изображения");
+      const spectrum = Array.from({ length: geometry.k }, (_, channel) =>
+        sample(bytes, (y * geometry.k + channel) * geometry.x + x));
+      self.postMessage({ id, action: "spectrum", spectrum, x, y });
+      return;
+    }
     const bands = rgb ? geometry.rgb : [band - 1];
     const planes = new Map();
     for (const index of new Set(bands)) {
@@ -65,6 +75,6 @@ self.onmessage = async ({ data }) => {
     }
     self.postMessage({ id, pixels }, [pixels.buffer]);
   } catch (error) {
-    self.postMessage({ id, error: "Не удалось открыть изображение: " + error.message });
+    self.postMessage({ id, action: data.action, error: "Не удалось открыть изображение: " + error.message });
   }
 };
