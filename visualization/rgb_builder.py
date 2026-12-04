@@ -3,6 +3,12 @@ from __future__ import annotations
 import numpy as np
 
 
+def rgb_indices(k_size: int, wavelength_min_nm: float, wavelength_max_nm: float) -> tuple[int, ...]:
+    """Индексы ближайших к R, G и B каналов в порядке компонент изображения."""
+    wavelengths = np.linspace(wavelength_min_nm, wavelength_max_nm, k_size)
+    return tuple(int(np.argmin(np.abs(wavelengths - target))) for target in (650, 550, 450))
+
+
 def build_rgb_image(
     cube: np.ndarray,
     wavelength_min_nm: float,
@@ -32,65 +38,7 @@ def build_rgb_image(
             "Минимальная длина волны должна быть меньше максимальной"
         )
 
-    # Спектральные длины волн всех каналов.
-    wavelengths = np.linspace(
-        wavelength_min_nm,
-        wavelength_max_nm,
-        k_size,
-    )
-
-    # Целевые длины волн RGB.
-    blue_target = 450.0
-    green_target = 550.0
-    red_target = 650.0
-
-    # Если целевая длина волны за пределами диапазона камеры,
-    # используем ближайшую доступную границу.
-    blue_target = np.clip(
-        blue_target,
-        wavelength_min_nm,
-        wavelength_max_nm,
-    )
-
-    green_target = np.clip(
-        green_target,
-        wavelength_min_nm,
-        wavelength_max_nm,
-    )
-
-    red_target = np.clip(
-        red_target,
-        wavelength_min_nm,
-        wavelength_max_nm,
-    )
-
-    # Ищем ближайшие каналы.
-    blue_channel = np.argmin(
-        np.abs(wavelengths - blue_target)
-    )
-
-    green_channel = np.argmin(
-        np.abs(wavelengths - green_target)
-    )
-
-    red_channel = np.argmin(
-        np.abs(wavelengths - red_target)
-    )
-
-    print(
-        f"B: канал {blue_channel + 1}, "
-        f"{wavelengths[blue_channel]:.2f} нм"
-    )
-
-    print(
-        f"G: канал {green_channel + 1}, "
-        f"{wavelengths[green_channel]:.2f} нм"
-    )
-
-    print(
-        f"R: канал {red_channel + 1}, "
-        f"{wavelengths[red_channel]:.2f} нм"
-    )
+    red_channel, green_channel, blue_channel = rgb_indices(k_size, wavelength_min_nm, wavelength_max_nm)
 
     # Формируем RGB.
     red = cube[:, :, red_channel]

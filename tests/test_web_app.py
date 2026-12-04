@@ -9,6 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
@@ -51,6 +52,19 @@ class WebAnalysisTests(unittest.TestCase):
             self.request("/analyze?" + query, raw[:-1])
         self.assertEqual(truncated.exception.code, 400)
         self.assertNotIn("По длине подходит", json.load(truncated.exception)["error"])
+
+    def test_preview_metadata_and_demo_do_not_start_analysis(self):
+        with patch("web_app.analyze_rww") as analysis:
+            for path in ("/preview.js", "/viewport.js"):
+                self.assertTrue(self.request(path))
+            demo = self.request("/demo.rww")
+            query = f"/validate?geometry=auto&size={len(demo)}&prefix={demo[:32].hex()}"
+            meta = json.loads(self.request(query))
+            self.assertEqual((meta["x"], meta["y"], meta["k"]), (320, 176, 16))
+            self.assertEqual(meta["header"], 1024)
+            self.assertFalse(meta["packed12"])
+            self.assertEqual(meta["rgb"], [5, 2, 0])
+            analysis.assert_not_called()
 
     def test_analysis_and_export(self):
         rng = np.random.default_rng(23)

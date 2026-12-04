@@ -1,6 +1,7 @@
 """Локальное веб-приложение. Запуск: python web_app.py"""
 
 import argparse
+from struct import pack_into
 from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,16 +19,19 @@ import numpy as np
 
 from main import analyze_rww, LOWER_PERCENTILE, UPPER_PERCENTILE, ANOMALY_PERCENTILE
 from rww_reader import RWWConfig, detect_config
+from visualization.rgb_builder import rgb_indices
 
 ASSETS = Path(__file__).with_name("web")
 MAX_UPLOAD = 256 * 1024**2
 MAX_PIXELS = 4_000_000
 KEEP_RESULTS = 3
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
+          "/preview.js": ("preview.js", "text/javascript"),
+          "/viewport.js": ("viewport.js", "text/javascript"),
           "/app.css": ("app.css", "text/css"), "/app.js": ("app.js", "text/javascript")}
 
 
-def demo_rww(path):
+def demo_bytes():
     """Детерминированная синтетическая сцена в том же формате [Y, K, X]."""
     x_size, y_size, k_size = 320, 176, 16
     y, x = np.mgrid[:y_size, :x_size]
@@ -43,8 +47,10 @@ def demo_rww(path):
         inclusion = ((x - 204) / 17)**2 + ((y - 81) / 8)**2 < 1
         intensity[inclusion] += 45 * np.sin(12 * phase)
         bands[:, k] = np.clip(intensity + rng.normal(0, 1, x.shape), 0, 255)
-    path.write_bytes(bands.tobytes())
-    return RWWConfig(header_size=0, x_size=x_size, k_size=k_size)
+    config = RWWConfig(x_size=x_size, k_size=k_size)
+    header = bytearray(config.header_size)
+    pack_into("<8I", header, 0, config.header_size, 0, 0, config.frame_bytes, 0, 0, k_size, x_size)
+    return bytes(header) + bands.tobytes(), config
 
 
 def read_parameters(query, size, prefix=b""):
@@ -142,6 +148,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlsplit(self.path)
         path = url.path
+        if path == "/demo.rww":
+            data, _ = demo_bytes()
+            self.headers_for(200, "application/octet-stream", len(data))
+            self.wfile.write(data)
+            return
         if path == "/validate":
             try:
                 size = int(parse_qs(url.query).get("size", [""])[0])
@@ -153,10 +164,15 @@ class Handler(BaseHTTPRequestHandler):
                 text = parse_qs(url.query).get("prefix", [""])[0]
                 if len(text) > 64:
                     raise ValueError("Слишком длинный префикс заголовка")
-                read_parameters(url.query, size, bytes.fromhex(text))
+                config, params = read_parameters(url.query, size, bytes.fromhex(text))
             except ValueError as error:
                 return self.json(400, {"error": str(error)})
-            return self.json(200, {"ok": True})
+            return self.json(200, {
+                "ok": True, "x": config.x_size, "k": config.k_size,
+                "y": (size - config.header_size) // config.frame_bytes,
+                "header": config.header_size, "packed12": config.packed12,
+                "rgb": rgb_indices(config.k_size, 490, 1000), "preview": params["preview"],
+            })
         if path in STATIC:
             name, mime = STATIC[path]
             return self.file(ASSETS / name, mime)
@@ -209,7 +225,8 @@ class Handler(BaseHTTPRequestHandler):
         source = folder / "input.rww"
         try:
             if url.path == "/demo":
-                config = demo_rww(source)
+                data, config = demo_bytes()
+                source.write_bytes(data)
                 params = {}
             else:
                 with source.open("wb") as stream:

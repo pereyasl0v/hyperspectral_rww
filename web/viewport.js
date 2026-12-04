@@ -1,0 +1,166 @@
+/* Image coordinates are expressed in native pixels; offsets in CSS pixels. */
+function createViewport() {
+  const get = id => document.getElementById(id);
+  const stage = get("stage"), canvas = get("raster"), mini = get("mini");
+  const map = get("overview"), extent = get("extent");
+  const pointers = new Map();
+  let width = 0, height = 0, scale = 1, left = 0, top = 0, fitted = true;
+  let previousWidth = stage.clientWidth, previousHeight = stage.clientHeight;
+  const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+  const fitScale = () => Math.min(stage.clientWidth / width, stage.clientHeight / height);
+  const center = () => ({ x: stage.clientWidth / 2, y: stage.clientHeight / 2 });
+  function local(event, element = stage) {
+    const rect = element.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  }
+  function offset(position, view, size) {
+    return size <= view ? (view - size) / 2 : clamp(position, view - size, 0);
+  }
+  function paint() {
+    if (!width || !height) return;
+    const w = stage.clientWidth, h = stage.clientHeight;
+    left = offset(left, w, width * scale);
+    top = offset(top, h, height * scale);
+    canvas.style.transform = 'translate(' + left + 'px,' + top + 'px) scale(' + scale + ')';
+    get("zoom").textContent = Math.round(scale * 100) + "%";
+    const sx = clamp(-left / (width * scale), 0, 1);
+    const sy = clamp(-top / (height * scale), 0, 1);
+    extent.style.left = sx * 100 + "%";
+    extent.style.top = sy * 100 + "%";
+    extent.style.width = Math.min(1, w / (width * scale)) * 100 + "%";
+    extent.style.height = Math.min(1, h / (height * scale)) * 100 + "%";
+    map.hidden = width * scale <= w + 1 && height * scale <= h + 1;
+  }
+  function fit() {
+    if (!width) return;
+    fitted = true;
+    scale = fitScale();
+    paint();
+  }
+  function zoomTo(value, before = center(), after = before) {
+    if (!width) return;
+    const next = clamp(value, Math.min(1, fitScale()) / 4, Math.max(32, fitScale()));
+    left = after.x - (before.x - left) * next / scale;
+    top = after.y - (before.y - top) * next / scale;
+    scale = next;
+    fitted = false;
+    paint();
+  }
+  function setImage(drawable, reset) {
+    const changed = width !== drawable.width || height !== drawable.height;
+    width = drawable.width;
+    height = drawable.height;
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (drawable instanceof ImageData) ctx.putImageData(drawable, 0, 0);
+    else ctx.drawImage(drawable, 0, 0);
+    const ratio = Math.min(148 / width, 88 / height);
+    mini.width = Math.max(1, Math.round(width * ratio));
+    mini.height = Math.max(1, Math.round(height * ratio));
+    map.style.width = mini.width + 2 + "px";
+    map.style.height = mini.height + 2 + "px";
+    mini.getContext("2d").drawImage(canvas, 0, 0, mini.width, mini.height);
+    canvas.hidden = false;
+    get("empty").hidden = true;
+    if (reset || changed) fit();
+    else paint();
+  }
+  function clear() {
+    width = height = 0;
+    pointers.clear();
+    map.hidden = canvas.hidden = true;
+    get("empty").hidden = false;
+    get("zoom").textContent = "—";
+    get("coords").textContent = "X — · Y —";
+  }
+  function coordinates(p) {
+    const x = Math.floor((p.x - left) / scale), y = Math.floor((p.y - top) / scale);
+    get("coords").textContent = x >= 0 && y >= 0 && x < width && y < height ? "X " + x + " · Y " + y : "X — · Y —";
+  }
+  get("plus").onclick = () => zoomTo(scale * 1.5);
+  get("minus").onclick = () => zoomTo(scale / 1.5);
+  get("actual").onclick = () => zoomTo(1);
+  get("fit").onclick = fit;
+  stage.ondblclick = fit;
+  const frame = get("frame"), full = get("fullscreen");
+  full.hidden = !document.fullscreenEnabled;
+  full.onclick = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await frame.requestFullscreen();
+    } catch { full.title = "Полноэкранный режим недоступен"; }
+  };
+  document.addEventListener("fullscreenchange", () => {
+    full.textContent = document.fullscreenElement ? "Свернуть" : "На весь экран";
+  });
+  stage.addEventListener("wheel", e => {
+    if (!width) return;
+    e.preventDefault();
+    const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? stage.clientHeight : 1);
+    zoomTo(scale * Math.exp(-clamp(dy, -350, 350) * 0.0025), local(e));
+  }, { passive: false });
+  stage.onpointerdown = e => {
+    if (!width || e.button !== 0 || pointers.size >= 2) return;
+    stage.focus({ preventScroll: true });
+    stage.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, local(e));
+  };
+  stage.onpointermove = e => {
+    const p = local(e), prev = pointers.get(e.pointerId);
+    if (prev) {
+      pointers.delete(e.pointerId);
+      const other = pointers.values().next().value;
+      if (other) {
+        const mid = a => ({ x: (a.x + other.x) / 2, y: (a.y + other.y) / 2 });
+        const dist = a => Math.hypot(a.x - other.x, a.y - other.y);
+        if (dist(prev) > 0) zoomTo(scale * dist(p) / dist(prev), mid(prev), mid(p));
+      } else {
+        left += p.x - prev.x;
+        top += p.y - prev.y;
+        paint();
+      }
+      pointers.set(e.pointerId, p);
+    }
+    coordinates(p);
+  };
+  stage.onpointerup = stage.onpointercancel = stage.onlostpointercapture = e => pointers.delete(e.pointerId);
+  stage.onpointerleave = () => { get("coords").textContent = "X — · Y —"; };
+  stage.onkeydown = e => {
+    if (!width) return;
+    const step = e.shiftKey ? 120 : 40;
+    switch (e.key) {
+      case "ArrowLeft": left += step; break;
+      case "ArrowRight": left -= step; break;
+      case "ArrowUp": top += step; break;
+      case "ArrowDown": top -= step; break;
+      case "+": case "=": zoomTo(scale * 1.5); break;
+      case "-": zoomTo(scale / 1.5); break;
+      case "0": fit(); break;
+      case "1": zoomTo(1); break;
+      default: return;
+    }
+    e.preventDefault();
+    paint();
+  };
+  function relocate(e) {
+    const p = local(e, mini);
+    left = stage.clientWidth / 2 - p.x / mini.clientWidth * width * scale;
+    top = stage.clientHeight / 2 - p.y / mini.clientHeight * height * scale;
+    paint();
+  }
+  map.onpointerdown = e => { map.setPointerCapture(e.pointerId); relocate(e); };
+  map.onpointermove = e => { if (map.hasPointerCapture(e.pointerId)) relocate(e); };
+  new ResizeObserver(() => {
+    const w = stage.clientWidth, h = stage.clientHeight;
+    if (fitted) fit();
+    else {
+      left += (w - previousWidth) / 2;
+      top += (h - previousHeight) / 2;
+      paint();
+    }
+    previousWidth = w;
+    previousHeight = h;
+  }).observe(stage);
+  return { setImage, clear };
+}

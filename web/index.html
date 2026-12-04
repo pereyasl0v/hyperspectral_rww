@@ -1,132 +1,70 @@
 <!doctype html>
 <html lang="ru">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#122728">
-    <title>RWW · Спектральный анализ</title>
-    <link rel="icon" href="data:,">
-    <link rel="stylesheet" href="/app.css">
-    <script defer src="/app.js"></script>
-  </head>
-  <body>
-    <header>
-      <div class="top wrap">
-        <span class="brand">
-          <i aria-hidden="true">▥</i> RWW <span>Лаборатория</span>
-        </span>
-        <span class="local">Локальная обработка</span>
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#162836"><title>RWW · Спектральная лаборатория</title>
+  <link rel="icon" href="data:,"><link rel="stylesheet" href="/app.css">
+  <script defer src="/viewport.js"></script><script defer src="/app.js"></script>
+</head>
+<body>
+<header class="mast"><div class="brand"><i aria-hidden="true"></i><strong>RWW</strong><span>Спектральная лаборатория</span></div>
+  <div class="file-actions"><button type="button" id="demo">Демопример</button><button type="button" class="accent" id="browse">Открыть файл</button></div>
+  <input type="file" id="source" accept=".rww" hidden>
+</header>
+<main>
+  <section class="workbench" aria-labelledby="file-title">
+    <div class="work-head"><div><h1 id="file-title">Просмотр изображения</h1><p id="file-info">Выберите RWW-файл или перетащите его в окно просмотра.</p></div>
+      <button type="button" id="save-png" disabled>Скачать PNG</button></div>
+    <p id="status" role="status" aria-live="polite"></p>
+    <div id="frame">
+      <div id="stage" tabindex="0" role="region" aria-label="Изображение. Стрелки перемещают, плюс и минус масштабируют, ноль вписывает изображение.">
+        <canvas id="raster" hidden></canvas><span id="empty">Перетащите сюда RWW-файл</span>
       </div>
-    </header>
-    <main class="wrap">
-      <h1>Спектральный анализ</h1>
-      <div class="workspace">
-        <aside>
-          <form id="form">
-            <h2>Исходные данные</h2>
-            <label class="picker" id="picker">
-              <span class="file-icon" aria-hidden="true">↑</span>
-              <strong id="filename">Выберите RWW-файл</strong>
-              <small>или перетащите сюда · до 256 МиБ</small>
-              <input type="file" id="source" accept=".rww" required aria-label="Выберите RWW-файл">
-            </label>
-            <label class="field">Геометрия кадра<select id="preset" name="geometry">
-                <option value="auto" selected>Из заголовка RWW</option>
-                <option value="1392,128">1392 × 128</option>
-                <option value="696,64">696 × 64</option>
-                <option value="">Свои размеры</option>
-              </select>
-            </label>
-            <fieldset id="manual-geometry" hidden disabled>
-            <div class="pair">
-              <label class="field">Ширина X<input id="x" name="x" type="number" value="1392" required min="1" max="16384">
-              </label>
-              <label class="field">Каналы K<input id="k" name="k" type="number" value="128" required min="2" max="512">
-              </label>
-            </div>
-            <label class="field">Заголовок, байт<input name="header" type="number" value="1024" min="0" required>
-            </label>
-            </fieldset>
-            <label class="field">Начальный вид<select id="view" name="view">
-                <option value="reference">Как на образце для RAW12</option>
-                <option value="channel">Канал и окно RAW</option>
-                <option value="rgb">RGB</option>
-              </select>
-            </label>
-            <fieldset id="preview-settings" hidden disabled>
-              <label class="field">Номер канала<input name="number" type="number" min="1" max="512" value="97" required></label>
-              <div class="pair">
-                <label class="field">Чёрный, RAW<input name="black" type="number" min="0" max="65534" value="89" required></label>
-                <label class="field">Белый, RAW<input name="white" type="number" min="1" max="65535" value="163" required></label>
-              </div>
-            </fieldset>
-            <details>
-              <summary>Параметры анализа</summary>
-              <p>Процентили яркости для визуализации</p>
-              <div class="pair">
-                <label class="field">Нижний<input name="lower" type="number" value="1" min="0" max="100" step="any" required>
-                </label>
-                <label class="field">Верхний<input name="upper" type="number" value="98" min="0" max="100" step="any" required>
-                </label>
-              </div>
-              <label class="field">Процентиль отклонений<input name="anomaly" type="number" value="98" min="0.001" max="99.999" step="any" required>
-              </label>
-            </details>
-            <button id="submit" class="primary">Запустить анализ <span aria-hidden="true">→</span>
-            </button>
-            <button type="button" class="secondary" id="demo">Открыть демопример</button>
-          </form>
-        </aside>
-        <section class="results" aria-labelledby="result-title">
-          <div class="result-head">
-            <div>
-              <h2 id="result-title">Результаты анализа</h2>
-              <p id="dataset">Загрузите файл или откройте демопример.</p>
-            </div>
-            <a id="download" class="export" hidden>Скачать ZIP ↓</a>
-          </div>
-          <p id="status" role="status" aria-live="polite"></p>
-          <div id="output" hidden>
-            <div class="metrics">
-              <div>
-                <small>Ширина X</small>
-                <b id="mx"></b>
-              </div>
-              <div>
-                <small>Кадры Y</small>
-                <b id="my"></b>
-              </div>
-              <div>
-                <small>Каналы K</small>
-                <b id="mk"></b>
-              </div>
-              <div>
-                <small>Выделено пикселей</small>
-                <b id="mc"></b>
-              </div>
-            </div>
-            <div class="views" role="group" aria-label="Визуализация"></div>
-            <div class="viewer">
-              <img id="preview" alt="">
-              <span id="image-error" hidden>Изображение недоступно. Запустите анализ ещё раз.</span>
-            </div>
-            <div class="channel" id="channel-tools" hidden>
-              <label for="channel">Спектральный канал</label>
-              <input id="channel" type="range" min="1" value="1">
-              <output id="channel-value" for="channel">1</output>
-            </div>
-            <div class="spectrum">
-              <h3>Средний спектр</h3>
-              <span>Интенсивность RAW</span>
-              <svg id="plot" viewbox="0 0 640 122" role="img" aria-label="Средняя интенсивность RAW по каналам"></svg>
-              <div class="axis">
-                <span>Канал 1</span>
-                <span id="last-channel"></span>
-              </div>
-            </div>
-          </div>
-        </section>
+      <nav class="toolbar" aria-label="Навигация по изображению">
+        <button id="minus" aria-label="Уменьшить" title="Уменьшить (−)">−</button>
+        <output id="zoom">—</output>
+        <button id="plus" aria-label="Увеличить" title="Увеличить (+)">+</button>
+        <span class="divider"></span><button id="actual" title="Один пиксель изображения на пиксель экрана (1)">1:1</button>
+        <button id="fit" title="Вписать всё изображение (0)">Вписать</button>
+        <button id="fullscreen" title="Полноэкранный режим">На весь экран</button>
+      </nav>
+      <div id="overview" hidden title="Нажмите или потяните, чтобы перейти к области изображения">
+        <canvas id="mini" aria-hidden="true"></canvas><i id="extent"></i>
       </div>
-    </main>
-  </body>
-</html>
+      <div class="stage-footer"><span id="layer-name">—</span><output id="coords">X — · Y —</output></div>
+    </div>
+    <p class="hint">Перетаскивание — перемещение · Колесо или щипок — масштаб · Двойной щелчок — вписать</p>
+    <section id="chart" hidden><div class="chart-head"><h2>Средний спектр</h2><span>Интенсивность RAW</span></div>
+      <svg id="plot" viewBox="0 0 640 122" role="img" aria-label="Средняя интенсивность RAW по каналам"></svg>
+      <div class="axis"><span>Канал 1</span><span id="last-channel"></span></div></section>
+  </section>
+  <aside aria-label="Инструменты">
+    <section class="panel"><h2>Изображение</h2>
+      <fieldset id="layers" disabled>
+        <label>Слой<select id="layer"><option value="channel">Спектральный канал</option><option value="rgb">RGB</option>
+          <optgroup id="result-layers" label="Результаты анализа" disabled><option value="mean">Среднее изображение</option><option value="distance">Расстояние D²</option><option value="mask">Отклонения</option></optgroup></select></label>
+        <div id="channel-tools"><label for="band">Канал</label><div class="range-pair">
+          <input id="band" type="number" min="1" value="1" step="1"><input id="band-slider" type="range" min="1" value="1" aria-label="Выбор канала"></div>
+          <label>Яркость<select id="stretch"><option value="auto">По процентилям</option><option value="window">Окно RAW</option></select></label>
+          <div class="pair" id="raw-window" hidden><label>Чёрный<input type="number" id="black" value="89" min="0"></label>
+          <label>Белый<input type="number" id="white" value="163" min="1"></label></div>
+        </div>
+      </fieldset>
+    </section>
+    <section class="panel"><h2>Анализ</h2><p class="note">Средний спектр, карта Махаланобиса и маска отклонений.</p>
+      <details><summary>Параметры расчёта</summary>
+        <label>Процентили яркости</label><div class="pair"><label>Нижний<input id="lower" type="number" step="any" min="0" max="100" value="1"></label><label>Верхний<input id="upper" type="number" step="any" min="0" max="100" value="98"></label></div>
+        <label>Процентиль отклонений<input id="anomaly" type="number" step="any" min="0" max="100" value="98"></label>
+      </details>
+      <button class="accent wide" id="analyze" disabled>Запустить анализ</button>
+      <p class="note" role="status" id="analysis-status"></p><a id="download" class="wide link" hidden>Скачать результаты ZIP ↓</a>
+    </section>
+    <details class="panel" id="geometry"><summary>Геометрия файла</summary>
+      <form id="geometry-form"><label>Профиль<select name="geometry" id="preset"><option value="auto">Из заголовка RWW</option><option value="1392,128">1392 × 128</option><option value="696,64">696 × 64</option><option value="custom">Свои размеры</option></select></label>
+        <fieldset id="manual" hidden disabled><div class="pair"><label>Ширина X<input id="x" name="x" type="number" min="1" max="16384" value="1392" required></label><label>Каналы K<input id="k" name="k" type="number" min="2" max="512" value="128" required></label></div>
+        <label>Заголовок, байт<input name="header" type="number" min="0" value="1024" required></label></fieldset>
+        <button class="wide" type="submit" id="reopen" disabled>Применить к файлу</button>
+      </form>
+    </details>
+  </aside>
+</main></body></html>

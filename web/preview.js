@@ -1,0 +1,70 @@
+// Один worker на открытый файл. Читаем только плоскости, нужные текущему виду.
+let bytesReady;
+let geometry;
+
+function readBand(bytes, band) {
+  const { x, y, k, header, packed12 } = geometry;
+  const pixels = new Uint16Array(x * y);
+  const hist = new Uint32Array(packed12 ? 4096 : 256);
+  let dest = 0;
+  for (let row = 0; row < y; row++) {
+    let index = (row * k + band) * x;
+    for (let col = 0; col < x; col++, index++, dest++) {
+      let value;
+      if (packed12) {
+        const start = header + Math.floor(index / 2) * 3;
+        const low = bytes[start + 2];
+        value = (index % 2) ? (bytes[start + 1] << 4) | (low >> 4) : (bytes[start] << 4) | (low & 15);
+      } else {
+        value = bytes[header + index];
+      }
+      pixels[dest] = value;
+      hist[value]++;
+    }
+  }
+  return { pixels, hist };
+}
+
+function percentile(hist, count, percent) {
+  const rank = (count - 1) * percent / 100;
+  let total = 0, low = -1;
+  for (let i = 0; i < hist.length; i++) {
+    total += hist[i];
+    if (low < 0 && total > Math.floor(rank)) low = i;
+    if (total > Math.ceil(rank)) return low + (i - low) * (rank % 1);
+  }
+  return hist.length - 1;
+}
+
+self.onmessage = async ({ data }) => {
+  const { id, file, meta, band, rgb, window, lower, upper } = data;
+  try {
+    if (file) {
+      geometry = meta;
+      bytesReady = file.arrayBuffer().then(buffer => new Uint8Array(buffer));
+    }
+    const bytes = await bytesReady;
+    const bands = rgb ? geometry.rgb : [band - 1];
+    const planes = new Map();
+    for (const index of new Set(bands)) {
+      const plane = readBand(bytes, index);
+      const n = plane.pixels.length;
+      const [black, white] = window ?? [percentile(plane.hist, n, lower), percentile(plane.hist, n, upper)];
+      const mapped = new Uint8ClampedArray(n);
+      const factor = white > black ? 255 / (white - black) : 0;
+      for (let i = 0; i < n; i++) mapped[i] = (plane.pixels[i] - black) * factor;
+      planes.set(index, mapped);
+    }
+    const [red, green = red, blue = red] = bands.map(index => planes.get(index));
+    const pixels = new Uint8ClampedArray(red.length * 4);
+    for (let i = 0; i < red.length; i++) {
+      pixels[i * 4] = red[i];
+      pixels[i * 4 + 1] = green[i];
+      pixels[i * 4 + 2] = blue[i];
+      pixels[i * 4 + 3] = 255;
+    }
+    self.postMessage({ id, pixels }, [pixels.buffer]);
+  } catch (error) {
+    self.postMessage({ id, error: "Не удалось открыть изображение: " + error.message });
+  }
+};
