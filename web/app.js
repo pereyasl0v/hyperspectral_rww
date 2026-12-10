@@ -8,6 +8,7 @@ const derived = {
   mask: "mahalanobis/mahalanobis_anomalies_red.png",
   local_rx_distance: "local_rx/score.png", local_rx_mask: "local_rx/anomalies.png",
   sam_distance: "sam/score.png", sam_mask: "sam/anomalies.png",
+  filtered: "filtered/anomalies.png", local_rx_filtered: "filtered/anomalies.png", sam_filtered: "filtered/anomalies.png",
 };
 let active, generation = 0, selection;
 let layerRequest = 0, spectrumRequest = 0, timer;
@@ -111,6 +112,8 @@ function reset() {
   byId("layer-name").textContent = "—";
   byId("analysis-status").textContent = "";
   byId("file-info").textContent = "";
+  byId("mask-status").textContent = "";
+  loadMaskSettings(null);
   showStatus("");
   syncAnalysisControls();
 }
@@ -124,19 +127,121 @@ function syncAnalysisControls() {
   byId("sam-pixel").hidden = !pixel;
   byId("sam-pixel").textContent = active?.spectrumPending ? "Чтение спектра…" : pixelSpectrum
     ? "X " + pixelSpectrum.x + " · Y " + pixelSpectrum.y : "Выберите пиксель на снимке";
-  byId("analyze").disabled = !active?.visible || active.analyzing || (pixel && (!pixelSpectrum || active.spectrumPending));
+  byId("analyze").disabled = !active?.visible || active.analyzing || active.filtering || (pixel && (!pixelSpectrum || active.spectrumPending));
   byId("method-note").textContent = method === "local_rx"
     ? "RX сравнивает пиксель с фоном в квадратном окне, исключая центральную зону. У границ окно обрезается. PCA сохраняет компоненты с наибольшей дисперсией. Ковариация регуляризуется с коэффициентом 0,01. Все каналы требуют больше времени."
     : sam ? "SAM сравнивает форму спектров. Угол дан в радианах. Больший угол означает большее отличие от эталона. Маска выделяет отличающиеся спектры. Нулевые спектры исключаются. Координаты эталона отсчитываются от нуля."
     : "Махаланобис оценивает отклонение от фона всего снимка по исходным отсчётам.";
+  syncMaskControls();
+}
+function layerMethod(layer) {
+  return layer.startsWith("sam_") ? "sam" : layer.startsWith("local_rx_") ? "local_rx" : "global_rx";
 }
 function analysisForLayer(layer) {
-  const method = layer.startsWith("sam_") ? "sam" : layer.startsWith("local_rx_") ? "local_rx" : "global_rx";
+  const method = layerMethod(layer);
   return layer === "mean" ? active.analysis : active.analyses?.[method];
 }
 function syncResults() {
   for (const [prefix, method] of [["global", "global_rx"], ["local", "local_rx"], ["sam", "sam"]]) {
     byId("result-" + prefix + "-score").disabled = byId("result-" + prefix + "-mask").disabled = !active?.analyses?.[method];
+    byId("result-" + prefix + "-filtered").disabled = !active?.analyses?.[method]?.filtered;
+    byId("mask-option-" + prefix).disabled = !active?.analyses?.[method];
+  }
+  if (!active?.analyses?.[byId("mask-method").value]) byId("mask-method").value = Object.keys(active?.analyses ?? {})[0] || "";
+  syncMaskControls();
+}
+function maskLayer(method, filtered) {
+  return method === "global_rx" ? (filtered ? "filtered" : "mask") : method + (filtered ? "_filtered" : "_mask");
+}
+function syncMaskControls() {
+  const method = byId("mask-method").value;
+  const output = active?.analyses?.[method];
+  const busy = active?.filtering || active?.analyzing;
+  byId("mask-controls").disabled = !output || busy;
+  byId("geometry-filters").disabled = !output || busy || !byId("geometry-enabled").checked;
+  byId("closing-radius").disabled = !output || busy || !byId("closing-enabled").checked;
+  byId("apply-mask").disabled = byId("reset-mask").disabled = byId("show-raw-mask").disabled = !output || busy;
+  byId("show-filtered-mask").disabled = !output?.filtered || busy;
+  byId("show-raw-mask").setAttribute("aria-pressed", String(!!output && selectedLayer === maskLayer(method, false)));
+  byId("show-filtered-mask").setAttribute("aria-pressed", String(!!output?.filtered && selectedLayer === maskLayer(method, true)));
+}
+function loadMaskSettings(output) {
+  const config = output?.filtered?.parameters;
+  byId("closing-enabled").checked = !!config?.closing_radius;
+  byId("closing-radius").value = config?.closing_radius || 1;
+  byId("geometry-enabled").checked = !!config?.geometry;
+  byId("filter-min-area").value = config?.min_area ?? 5;
+  byId("filter-max-area").value = config ? config.max_area || "" : 1000;
+  byId("filter-max-length").value = config?.max_length || "";
+  byId("filter-elongation").value = config ? config.max_elongation || "" : 10;
+  byId("filter-extent").value = (config?.min_extent ?? 0) * 100;
+  byId("filter-connectivity").value = config?.connectivity || 8;
+  const summary = output?.filtered?.summary;
+  byId("mask-status").classList.remove("error");
+  byId("mask-status").textContent = summary ? "Пикселей: " + summary.raw_pixels.toLocaleString("ru-RU") + " → " + summary.pixels.toLocaleString("ru-RU") +
+    " · областей: " + summary.components_before.toLocaleString("ru-RU") + " → " + summary.components_after.toLocaleString("ru-RU") : "";
+  syncMaskControls();
+}
+function showMask(filtered) {
+  const method = byId("mask-method").value;
+  if (!active?.analyses?.[method] || (filtered && !active.analyses[method].filtered)) return;
+  selectedLayer = maskLayer(method, filtered);
+  render();
+}
+async function applyMask(showOriginal = false) {
+  const current = active, method = byId("mask-method").value;
+  const output = current?.analyses?.[method];
+  if (!output || current.filtering || current.analyzing) return;
+  const feedback = byId("mask-status");
+  try {
+    const config = {closing_radius:0, geometry:byId("geometry-enabled").checked ? 1 : 0,
+      min_area:1, max_area:0, max_length:0, max_elongation:0, min_extent:0, connectivity:8};
+    if (byId("closing-enabled").checked) {
+      config.closing_radius = byId("closing-radius").valueAsNumber;
+      if (!Number.isInteger(config.closing_radius) || config.closing_radius < 1 || config.closing_radius > 12)
+        throw Error("Радиус замыкания должен быть целым числом от 1 до 12.");
+    }
+    if (config.geometry) {
+      const optional = id => byId(id).value === "" ? 0 : byId(id).valueAsNumber;
+      config.min_area = byId("filter-min-area").valueAsNumber;
+      config.max_area = optional("filter-max-area");
+      config.max_length = optional("filter-max-length");
+      config.max_elongation = optional("filter-elongation");
+      config.min_extent = byId("filter-extent").valueAsNumber / 100;
+      config.connectivity = byId("filter-connectivity").valueAsNumber || Number(byId("filter-connectivity").value);
+      if (!Number.isInteger(config.min_area) || config.min_area < 1 || config.min_area > 4000000 ||
+          !Number.isInteger(config.max_area) || config.max_area < 0 || config.max_area > 4000000 ||
+          (config.max_area && config.max_area < config.min_area)) throw Error("Проверьте минимальную и максимальную площадь.");
+      if (!Number.isInteger(config.max_length) || config.max_length < 0 || config.max_length > 65535) throw Error("Проверьте ограничение длины.");
+      if (!Number.isFinite(config.max_elongation) || (config.max_elongation !== 0 && config.max_elongation < 1)) throw Error("Вытянутость должна быть не меньше 1.");
+      if (!Number.isFinite(config.min_extent) || config.min_extent < 0 || config.min_extent > 1) throw Error("Заполненность должна быть от 0 до 100%.");
+    }
+    const params = new URLSearchParams(config);
+    params.set("result", output.base.split("/")[2]);
+    current.filtering = true;
+    byId("apply-mask").setAttribute("aria-busy", "true");
+    syncAnalysisControls();
+    feedback.classList.remove("error");
+    feedback.textContent = "Обработка маски…";
+    const result = await requestJson("/filter-mask?" + params, {method:"POST", headers:{"X-RWW-Client":"web"}, signal:current.controller.signal});
+    if (active !== current || current.analyses[method] !== output) return;
+    output.filtered = result;
+    syncResults();
+    if (byId("mask-method").value === method) {
+      loadMaskSettings(output);
+      showMask(!showOriginal);
+    }
+  } catch (error) {
+    if (active === current) {
+      feedback.textContent = error.message;
+      feedback.classList.add("error");
+    }
+  } finally {
+    if (active === current) {
+      current.filtering = false;
+      byId("apply-mask").setAttribute("aria-busy", "false");
+      syncAnalysisControls();
+    }
   }
 }
 function visualSettings() {
@@ -189,6 +294,7 @@ function syncControls() {
   byId("band-total").textContent = "из " + active.meta.k;
   byId("band-prev").disabled = byId("band").valueAsNumber <= 1;
   byId("band-next").disabled = byId("band").valueAsNumber >= active.meta.k;
+  syncMaskControls();
 }
 function render() {
   if (!active) return;
@@ -199,11 +305,13 @@ function render() {
       const output = analysisForLayer(selectedLayer);
       if (!output) return;
       const image = new Image();
+      const filtered = selectedLayer.endsWith("filtered");
+      if (filtered && !output.filtered) return;
       const isMask = selectedLayer === "mask" || selectedLayer.endsWith("_mask");
-      const label = selectedLayer === "mean" ? "Среднее изображение" : (isMask ? "Маска · " : "") + output.label;
+      const label = selectedLayer === "mean" ? "Среднее изображение" : (filtered ? "После фильтрации · " : isMask ? "Маска · " : "") + output.label;
       image.onload = () => { if (layerRequest === id) display(image, label); };
       image.onerror = () => { if (layerRequest === id) showStatus("Результат недоступен. Повторите анализ.", true); };
-      image.src = output.base + derived[selectedLayer];
+      image.src = output.base + (filtered ? output.filtered.image : derived[selectedLayer]);
       byId("download").href = output.base + "archive.zip";
       return;
     }
@@ -289,7 +397,7 @@ function selectFile(file) {
 }
 async function analyze() {
   const current = active;
-  if (!current?.visible || current.analyzing) return;
+  if (!current?.visible || current.analyzing || current.filtering) return;
   const feedback = byId("analysis-status");
   try {
     const params = new URLSearchParams(current.params);
@@ -326,6 +434,7 @@ async function analyze() {
       } else params.set("view", "rgb");
     }
     current.analyzing = byId("analyze").disabled = true;
+    syncMaskControls();
     byId("analyze").textContent = "Выполняется расчёт…";
     byId("analyze").setAttribute("aria-busy", "true");
     feedback.classList.remove("error");
@@ -335,6 +444,8 @@ async function analyze() {
     if (current !== active) return;
     current.analysis = output;
     current.analyses[method] = output;
+    byId("mask-method").value = method;
+    loadMaskSettings(output);
     if (output.retained) for (const [name, result] of Object.entries(current.analyses)) {
       if (!output.retained.includes(result.base.split("/")[2])) delete current.analyses[name];
     }
@@ -396,8 +507,31 @@ byId("analysis-method").onchange = byId("sam-reference").onchange = syncAnalysis
 byId("mode-channel").onclick = () => { selectedLayer = "channel"; render(); };
 byId("mode-rgb").onclick = () => { selectedLayer = "rgb"; render(); };
 byId("result-view").onchange = e => {
-  if (e.target.value) { selectedLayer = e.target.value; render(); }
+  if (e.target.value) {
+    selectedLayer = e.target.value;
+    if (selectedLayer !== "mean") {
+      byId("mask-method").value = layerMethod(selectedLayer);
+      loadMaskSettings(analysisForLayer(selectedLayer));
+    }
+    render();
+  }
 };
+byId("mask-method").onchange = () => {
+  const output = active?.analyses?.[byId("mask-method").value];
+  loadMaskSettings(output);
+  showMask(!!output?.filtered);
+};
+byId("apply-mask").onclick = () => applyMask();
+byId("reset-mask").onclick = () => { loadMaskSettings(null); return applyMask(true); };
+byId("show-raw-mask").onclick = () => showMask(false);
+byId("show-filtered-mask").onclick = () => showMask(true);
+for (const id of ["closing-enabled", "geometry-enabled", "closing-radius", "filter-min-area", "filter-max-area", "filter-max-length", "filter-elongation", "filter-extent", "filter-connectivity"]) {
+  byId(id).onchange = () => {
+    syncMaskControls();
+    byId("mask-status").classList.remove("error");
+    byId("mask-status").textContent = "Параметры изменены. Нажмите «Применить».";
+  };
+}
 byId("stretch").onchange = render;
 byId("band-prev").onclick = () => changeBand(byId("band").valueAsNumber - 1);
 byId("band-next").onclick = () => changeBand(byId("band").valueAsNumber + 1);

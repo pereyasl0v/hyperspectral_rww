@@ -9,6 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
@@ -137,6 +138,65 @@ class WebAnalysisTests(unittest.TestCase):
         self.assertTrue(json.loads(self.request(f"/validate?{query}&size={size}"))["ok"])
         result = json.loads(self.request("/analyze?" + query, bytes(size)))
         self.assertEqual((result["x"], result["y"], result["k"]), (696, 1, 64))
+
+    def test_mask_filters_export_and_reset_without_reanalysis(self):
+        cube = np.zeros((20, 40, 2), dtype=np.uint8)
+        cube[:, :, 0] = 100
+        points = np.zeros((20, 40), bool)
+        points[1, 1] = True
+        points[3:6, 3:6] = True
+        points[3:11, 12:20] = True
+        cube[points] = [0, 100]
+        result = json.loads(self.request("/analyze?x=40&k=2&header=0&method=sam&reference=pixel&pixel_x=0&pixel_y=0&anomaly=80", cube.transpose(0, 2, 1).tobytes()))
+        original_png = self.request(result["base"] + result["layers"]["mask"])
+        old_zip = self.request(result["base"] + "archive.zip")
+        key = result["base"].split("/")[2]
+        query = f"/filter-mask?result={key}"
+        with patch("web_app.analyze_rww", side_effect=AssertionError("Повторный спектральный расчёт")):
+            filtered = json.loads(self.request(query + "&geometry=1&min_area=5&max_area=20", b""))
+            self.assertEqual(filtered["summary"]["raw_pixels"], 74)
+            self.assertEqual(filtered["summary"]["pixels"], 9)
+            self.assertEqual(filtered["summary"]["components_before"], 3)
+            self.assertEqual(filtered["summary"]["components_after"], 1)
+            self.request(result["base"] + filtered["image"])
+            new_zip = self.request(result["base"] + "archive.zip")
+            self.assertNotEqual(old_zip, new_zip)
+            with ZipFile(io.BytesIO(new_zip)) as bundle:
+                raw = np.load(io.BytesIO(bundle.read("sam/anomaly_mask.npy")))
+                processed = np.load(io.BytesIO(bundle.read("filtered/anomaly_mask.npy")))
+                np.testing.assert_array_equal(raw, points)
+                self.assertEqual(processed.sum(), 9)
+                settings = json.loads(bundle.read("filtered/parameters.json"))
+                self.assertEqual(settings["filters"]["max_area"], 20)
+                self.assertEqual(settings["calculation"]["method"], "sam")
+                self.assertEqual(len(bundle.read("filtered/components.csv").splitlines()), 4)
+            # Каждый запуск начинается с исходной маски, а не с предыдущего отбора.
+            reset = json.loads(self.request(query + "&geometry=0&closing_radius=0", b""))
+            self.assertEqual(reset["summary"]["pixels"], 74)
+            self.assertEqual(reset["summary"]["components_after"], 3)
+            self.assertEqual(self.request(result["base"] + reset["image"]), original_png)
+        self.assertEqual(self.request(result["base"] + result["layers"]["mask"]), original_png)
+
+    def test_mask_filter_validation_and_missing_result(self):
+        cube = np.random.default_rng(42).integers(1, 256, (6, 8, 4), dtype=np.uint8)
+        result = json.loads(self.request("/analyze?x=8&k=4&header=0&method=local_rx&inner=1&outer=5", cube.transpose(0, 2, 1).tobytes()))
+        query = "/filter-mask?result=" + result["base"].split("/")[2]
+        filtered = json.loads(self.request(query + "&closing_radius=1&geometry=1&max_length=5", b""))
+        self.assertEqual(filtered["method"], "local_rx")
+        self.request(result["base"] + filtered["image"])
+        for suffix in ("&closing_radius=13", "&geometry=1&min_area=20&max_area=5", "&max_elongation=nan",
+                       "&min_extent=2", "&geometry=yes", "&connectivity=6", "&min_area=1.5"):
+            with self.subTest(suffix=suffix), self.assertRaises(HTTPError) as invalid:
+                self.request(query + suffix, b"")
+            self.assertEqual(invalid.exception.code, 400)
+            self.assertTrue(json.load(invalid.exception)["error"])
+        with self.assertRaises(HTTPError) as invalid:
+            self.request(query, b"x")
+        self.assertEqual(invalid.exception.code, 400)
+        with self.assertRaises(HTTPError) as missing:
+            self.request("/filter-mask?result=" + "0" * 32, b"")
+        self.assertEqual(missing.exception.code, 404)
+        self.assertTrue(json.load(missing.exception)["error"])
 
     def test_large_invalid_upload_returns_same_detail_as_precheck(self):
         size = 4 * 1024**2 + 1

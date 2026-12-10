@@ -15,8 +15,12 @@ from urllib.parse import parse_qs, urlsplit
 from zipfile import ZipFile, ZIP_DEFLATED
 
 import numpy as np
+from PIL import Image
 
 from main import analyze_rww, LOWER_PERCENTILE, UPPER_PERCENTILE, ANOMALY_PERCENTILE
+from mask_filters import MaskFilterConfig, filter_mask, save_regions
+from mahalanobis.overlay import highlight_anomalies
+from visualization.rgb_image_saver import save_rgb_image
 from rww_reader import RWWConfig, detect_config
 from visualization.rgb_builder import rgb_indices
 from spectral_methods import validate_windows
@@ -171,7 +175,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in STATIC:
             name, mime = STATIC[path]
             return self.file(ASSETS / name, mime)
-        match = re.fullmatch(r"/results/([0-9a-f]{32})/(archive\.zip|visualization/(?:rgb|preview|mean_spectrum|channels/channel_\d{2,3})\.png|mahalanobis/mahalanobis_(?:distance|anomalies_red)\.png|(?:local_rx|sam)/(?:score|anomalies)\.png)", path)
+        match = re.fullmatch(r"/results/([0-9a-f]{32})/(archive\.zip|visualization/(?:rgb|preview|mean_spectrum|channels/channel_\d{2,3})\.png|mahalanobis/mahalanobis_(?:distance|anomalies_red)\.png|(?:local_rx|sam)/(?:score|anomalies)\.png|filtered/anomalies\.png)", path)
         if not match:
             return self.send_error(404)
         key, name = match.groups()
@@ -196,7 +200,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         url = urlsplit(self.path)
-        if url.path != "/analyze":
+        if url.path not in ("/analyze", "/filter-mask"):
             return self.send_error(404)
         # Пользовательский заголовок разрешает запуск только со страницы приложения.
         local_hosts = {f"{host}:{self.server.server_port}" for host in ("127.0.0.1", "localhost")}
@@ -211,7 +215,71 @@ class Handler(BaseHTTPRequestHandler):
         if not 0 <= size <= MAX_UPLOAD:
             return self.json(413, {"error": "Максимальный размер файла — 256 МиБ"})
         with self.results_lock:
-            self.process_upload(url, size)
+            if url.path == "/filter-mask":
+                if size:
+                    return self.json(400, {"error": "Для фильтрации повторная загрузка файла не нужна"})
+                self.process_mask(url)
+            else:
+                self.process_upload(url, size)
+
+    def process_mask(self, url):
+        args = parse_qs(url.query, keep_blank_values=True)
+        key = args.get("result", [""])[0]
+        if not re.fullmatch(r"[0-9a-f]{32}", key):
+            return self.json(400, {"error": "Некорректный идентификатор результата"})
+        folder = self.root / key
+        if not (folder / "result.json").is_file():
+            return self.json(404, {"error": "Результат удалён или сервер перезапущен. Повторите анализ."})
+        try:
+            def value(name, default):
+                return args.get(name, [str(default)])[0]
+            geometry = value("geometry", 0)
+            if geometry not in ("0", "1"):
+                raise ValueError("Проверьте переключатель геометрической фильтрации")
+            config = MaskFilterConfig(
+                closing_radius=int(value("closing_radius", 0)), geometry=geometry == "1",
+                min_area=int(value("min_area", 1)), max_area=int(value("max_area", 0)),
+                max_length=int(value("max_length", 0)), max_elongation=float(value("max_elongation", 0)),
+                min_extent=float(value("min_extent", 0)), connectivity=int(value("connectivity", 8)))
+            original = json.loads((folder / "result.json").read_text(encoding="utf-8"))
+            math_name = "mahalanobis" if original["method"] == "global_rx" else original["method"]
+            output = folder / "output"
+            raw = np.load(output / math_name / "anomaly_mask.npy", allow_pickle=False)
+            distance = np.load(output / math_name / "distance_map.npy", allow_pickle=False, mmap_mode="r")
+            mask, summary, regions = filter_mask(raw, config, valid=np.isfinite(distance))
+            del distance
+            with Image.open(output / "visualization/mean_spectrum.png") as image:
+                base = np.asarray(image, dtype=np.float32) / 255
+            parameters = {"calculation": original["parameters"], "filters": config.to_dict(),
+                          "order": ["closing", "valid_pixels", "geometry"], "summary": summary}
+            # Сначала готовим все файлы. Сбой расчёта не уничтожает предыдущий вариант.
+            with TemporaryDirectory(prefix="mask-", dir=folder) as temp:
+                prepared = Path(temp) / "filtered"
+                prepared.mkdir()
+                np.save(prepared / "anomaly_mask.npy", mask)
+                if np.array_equal(mask, raw):
+                    shutil.copyfile(output / original["layers"]["mask"], prepared / "anomalies.png")
+                else:
+                    save_rgb_image(highlight_anomalies(base, mask), prepared / "anomalies.png")
+                save_regions(regions, prepared / "components.csv")
+                (prepared / "parameters.json").write_text(json.dumps(parameters, ensure_ascii=False, indent=2), encoding="utf-8")
+                target, backup = output / "filtered", Path(temp) / "previous"
+                if target.exists():
+                    target.replace(backup)
+                try:
+                    prepared.replace(target)
+                except OSError:
+                    if backup.exists():
+                        backup.replace(target)
+                    raise
+            (folder / "archive.zip").unlink(missing_ok=True)
+        except ValueError as error:
+            return self.json(400, {"error": str(error)})
+        except OSError as error:
+            self.log_error("Ошибка фильтрации: %s", error)
+            return self.json(500, {"error": "Не удалось сохранить обработанную маску"})
+        self.json(200, {"method": original["method"], "image": "filtered/anomalies.png?v=" + secrets.token_hex(8),
+                        "summary": summary, "parameters": config.to_dict()})
 
     def process_upload(self, url, size):
         key = secrets.token_hex(16)
@@ -235,6 +303,7 @@ class Handler(BaseHTTPRequestHandler):
             result["encoding"] = "RAW12" if config.packed12 else "RAW8"
             result["preview"] = params.get("preview")
             result["base"] = f"/results/{key}/"
+            (folder / "result.json").write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
         except (ValueError, OSError, np.linalg.LinAlgError) as error:
             shutil.rmtree(folder, ignore_errors=True)
             if isinstance(error, ValueError):

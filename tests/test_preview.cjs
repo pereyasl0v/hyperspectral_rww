@@ -117,7 +117,7 @@ test("pixel spectrum updates and expansion do not redraw or reset the image", as
     if (!elements.has(id)) elements.set(id, element());
     return elements.get(id);
   };
-  const panels = ["image-settings","contrast-settings","analysis-settings","geometry"];
+  const panels = ["image-settings","contrast-settings","analysis-settings","mask-settings","geometry"];
   const tabs = panels.map((panel, i) => {
     const tab = element();
     tab.attrs["aria-controls"] = panel;
@@ -197,7 +197,7 @@ test("analysis sends SAM and local RX parameters only on demand and preserves th
     });
     return elements.get(id);
   };
-  let select, worker, serial = 0;
+  let select, worker, serial = 0, holdFilter = false, releaseFilter;
   const retained = [];
   class Worker {
     constructor(){worker=this;}
@@ -216,6 +216,14 @@ test("analysis sends SAM and local RX parameters only on demand and preserves th
     fetch:async (url,options)=>{
       calls.push({url,options});
       if(url.startsWith("/validate")) return {ok:true,json:async()=>({x:3,y:4,k:2,header:0,packed12:false,bits_per_sample:8,rgb:[0,1,1]})};
+      if(url.startsWith("/filter-mask")) {
+        if(holdFilter) await new Promise(resolve=>{releaseFilter=resolve;});
+        const parameters=Object.fromEntries(new URLSearchParams(url.split("?")[1]));
+        for(const key of Object.keys(parameters)) if(key!=="result") parameters[key]=Number(parameters[key]);
+        parameters.geometry=!!parameters.geometry;
+        return {ok:true,json:async()=>({method:"sam",image:"filtered/anomalies.png?v=test",
+          summary:{raw_pixels:8,pixels:parameters.geometry?4:8,components_before:3,components_after:parameters.geometry?1:3},parameters})};
+      }
       const method=new URLSearchParams(url.split("?")[1]).get("method");
       const key=(++serial).toString(16).padStart(32,"0");
       retained.push(key);
@@ -243,6 +251,37 @@ test("analysis sends SAM and local RX parameters only on demand and preserves th
   assert.equal(draws.at(-1),false);
   assert.equal(get("result-sam-score").disabled,false);
   const samUrl=loaded.at(-1).replace("anomalies.png","score.png");
+  const previousCalls=calls.length;
+  get("closing-enabled").checked=true;
+  get("geometry-enabled").checked=true;
+  for(const [id,value] of Object.entries({"filter-min-area":"5","filter-max-area":"1000","filter-max-length":"80","filter-elongation":"10","filter-extent":"20","closing-radius":"1"})) get(id).value=value;
+  get("geometry-enabled").onchange();
+  assert.equal(calls.length,previousCalls);
+  await get("apply-mask").onclick();
+  let filterParams=new URLSearchParams(calls.at(-1).url.split("?")[1]);
+  assert(calls.at(-1).url.startsWith("/filter-mask?"));
+  assert.equal(calls.at(-1).options.body,undefined);
+  assert.equal(filterParams.get("closing_radius"),"1");
+  assert.equal(filterParams.get("max_area"),"1000");
+  assert.equal(filterParams.get("max_length"),"80");
+  assert.equal(filterParams.get("min_extent"),"0.2");
+  assert.equal(get("result-sam-filtered").disabled,false);
+  assert.equal(draws.at(-1),false);
+  assert.match(loaded.at(-1),/filtered\/anomalies.png\?v=test/);
+  const filteredCalls=calls.length;
+  get("show-raw-mask").onclick();
+  assert.equal(loaded.at(-1),samUrl.replace("score.png","anomalies.png"));
+  get("show-filtered-mask").onclick();
+  assert.equal(calls.length,filteredCalls);
+  get("closing-radius").value="0";
+  await get("apply-mask").onclick();
+  assert.equal(calls.length,filteredCalls);
+  assert.match(get("mask-status").textContent,/Радиус/);
+  await get("reset-mask").onclick();
+  filterParams=new URLSearchParams(calls.at(-1).url.split("?")[1]);
+  assert.equal(filterParams.get("closing_radius"),"0");
+  assert.equal(filterParams.get("geometry"),"0");
+  assert.equal(loaded.at(-1),samUrl.replace("score.png","anomalies.png"));
   get("analysis-method").value="local_rx";
   get("analysis-method").onchange();
   assert.equal(get("local-controls").hidden,false);
@@ -262,6 +301,18 @@ test("analysis sends SAM and local RX parameters only on demand and preserves th
   assert.equal(draws.at(-1),false);
   get("analysis-method").value="global_rx";
   await get("analyze").onclick();
+  get("result-view").value="sam_mask";
+  get("result-view").onchange({target:get("result-view")});
+  holdFilter=true;
+  const pendingFilter=get("apply-mask").onclick();
+  get("result-view").value="distance";
+  get("result-view").onchange({target:get("result-view")});
+  assert.equal(get("mask-method").value,"global_rx");
+  releaseFilter();
+  await pendingFilter;
+  holdFilter=false;
+  assert.equal(get("mask-method").value,"global_rx");
+  assert.equal(get("layer-name").textContent,"global_rx");
   get("analysis-method").value="local_rx";
   await get("analyze").onclick();
   assert.equal(get("result-sam-score").disabled,true);

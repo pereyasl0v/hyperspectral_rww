@@ -58,6 +58,7 @@
       <button type="button" role="tab" id="tab-view" aria-controls="image-settings" aria-selected="true">Вид</button>
       <button type="button" role="tab" id="tab-contrast" aria-controls="contrast-settings" aria-selected="false" tabindex="-1">Контраст</button>
       <button type="button" role="tab" id="tab-analysis" aria-controls="analysis-settings" aria-selected="false" tabindex="-1">Анализ</button>
+      <button type="button" role="tab" id="tab-mask" aria-controls="mask-settings" aria-selected="false" tabindex="-1">Маска</button>
       <button type="button" role="tab" id="tab-file" aria-controls="geometry" aria-selected="false" tabindex="-1">Файл</button>
     </div><button type="button" id="tools-close" aria-label="Закрыть параметры" title="Закрыть параметры">×</button></div>
     <section class="panel image-panel" id="image-settings" role="tabpanel" aria-labelledby="tab-view">
@@ -83,9 +84,9 @@
           <label for="result-view">Результаты анализа</label>
           <select id="result-view"><option value="">Выбрать изображение…</option>
             <option value="mean">Среднее изображение</option>
-            <optgroup label="Махаланобис"><option id="result-global-score" value="distance" disabled>Квадрат расстояния Махаланобиса</option><option id="result-global-mask" value="mask" disabled>Маска · Махаланобис</option></optgroup>
-            <optgroup label="Локальный RX"><option id="result-local-score" value="local_rx_distance" disabled>Локальный RX · D²</option><option id="result-local-mask" value="local_rx_mask" disabled>Маска · локальный RX</option></optgroup>
-            <optgroup label="Спектральный угол SAM"><option id="result-sam-score" value="sam_distance" disabled>SAM · угол, рад</option><option id="result-sam-mask" value="sam_mask" disabled>Маска отличий · SAM</option></optgroup></select>
+            <optgroup label="Махаланобис"><option id="result-global-score" value="distance" disabled>Квадрат расстояния Махаланобиса</option><option id="result-global-mask" value="mask" disabled>Маска · Махаланобис</option><option id="result-global-filtered" value="filtered" disabled>После фильтрации · Махаланобис</option></optgroup>
+            <optgroup label="Локальный RX"><option id="result-local-score" value="local_rx_distance" disabled>Локальный RX · D²</option><option id="result-local-mask" value="local_rx_mask" disabled>Маска · локальный RX</option><option id="result-local-filtered" value="local_rx_filtered" disabled>После фильтрации · локальный RX</option></optgroup>
+            <optgroup label="Спектральный угол SAM"><option id="result-sam-score" value="sam_distance" disabled>SAM · угол, рад</option><option id="result-sam-mask" value="sam_mask" disabled>Маска отличий · SAM</option><option id="result-sam-filtered" value="sam_filtered" disabled>После фильтрации · SAM</option></optgroup></select>
         </div>
       </fieldset>
     </section>
@@ -135,6 +136,33 @@
 
 
 
+    </section>
+    <section class="panel mask-panel" id="mask-settings" role="tabpanel" aria-labelledby="tab-mask" hidden>
+      <div class="section-heading"><h2>Фильтрация маски</h2>
+        <details class="info"><summary aria-label="Справка по фильтрации" title="Справка по фильтрации">i</summary><div class="info-body">
+          <p>Замыкание соединяет разрывы квадратом со стороной 2r + 1. Затем проверяются размеры и форма связных областей. Исходная маска сохраняется, каждый запуск начинается с неё.</p>
+          <p>Площадь — число пикселей. Длина — большая сторона обрамляющего прямоугольника. Вытянутость — отношение главных осей по моментам пикселей. Заполненность — доля выделенных пикселей внутри прямоугольника, зависит от поворота области.</p>
+          <p>Пустые верхние границы отключают ограничения. При 8-связности учитываются соседи по диагонали. Фильтры могут исключать полезные объекты и соединять соседние области.</p>
+        </div></details>
+      </div>
+      <fieldset id="mask-controls" disabled>
+        <label for="mask-method">Результат</label>
+        <select id="mask-method"><option id="mask-option-global" value="global_rx" disabled>Махаланобис</option><option id="mask-option-local" value="local_rx" disabled>Локальный RX</option><option id="mask-option-sam" value="sam" disabled>SAM</option></select>
+        <div class="mask-operation"><label class="check-label"><input id="closing-enabled" type="checkbox">Замыкание</label>
+          <label class="compact-radius">Радиус, пикс.<input id="closing-radius" type="number" min="1" max="12" step="1" value="1" disabled></label></div>
+        <label class="check-label"><input id="geometry-enabled" type="checkbox">Геометрический отбор</label>
+        <fieldset id="geometry-filters" disabled>
+          <div class="pair"><label>Площадь от, пикс.<input id="filter-min-area" type="number" min="1" max="4000000" value="5" step="1"></label>
+            <label>До, пикс.<input id="filter-max-area" type="number" min="1" max="4000000" value="1000" step="1" placeholder="Без границы"></label></div>
+          <div class="pair"><label>Длина до, пикс.<input id="filter-max-length" type="number" min="1" max="65535" step="1" placeholder="Без границы"></label>
+            <label>Вытянутость до<input id="filter-elongation" type="number" min="1" step="any" value="10" placeholder="Без границы"></label></div>
+          <div class="pair"><label>Заполненность от, %<input id="filter-extent" type="number" min="0" max="100" step="any" value="0"></label>
+            <label>Связность<select id="filter-connectivity"><option value="8">8 соседей</option><option value="4">4 соседа</option></select></label></div>
+        </fieldset>
+      </fieldset>
+      <div class="mask-actions"><button id="apply-mask" type="button" class="accent" disabled>Применить</button><button id="reset-mask" type="button" disabled>Сбросить</button></div>
+      <div class="mode-switch mask-comparison" role="group" aria-label="Сравнение масок"><button id="show-raw-mask" type="button" disabled aria-pressed="false">Исходная</button><button id="show-filtered-mask" type="button" disabled aria-pressed="false">После фильтрации</button></div>
+      <p class="note" id="mask-status" role="status" aria-live="polite"></p>
     </section>
     <section class="panel" id="geometry" role="tabpanel" aria-labelledby="tab-file" hidden><div class="section-heading"><h2>Параметры файла</h2>
       <details class="info"><summary aria-label="Сведения о файле" title="Сведения о файле">i</summary><div class="info-body"><p id="geometry-info">Файл не открыт.</p></div></details></div>

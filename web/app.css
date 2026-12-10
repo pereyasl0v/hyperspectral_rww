@@ -230,7 +230,31 @@ details.info { position: relative; flex-shrink: 0; margin: 0 }
 #sam-pixel { display: block; margin-top: 6px; font: 12px ui-monospace, monospace; color: var(--muted) }
 #analysis-status { overflow-wrap: anywhere }
 #local-controls .pair { gap: 8px }
+.mask-panel label { font-size: 12px; margin-top: 6px; margin-bottom: 3px }
+.mask-panel input:not([type=checkbox]), .mask-panel select { min-height: 30px; padding: 4px 6px; font-size: 12px }
+.mask-panel .pair { gap: 8px }
+.mask-operation { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px }
+.check-label { display: flex; align-items: center; gap: 7px; cursor: pointer }
+.check-label input[type=checkbox] { display: inline-block; flex: none; width: 15px; height: 15px; padding: 0; margin: 0; accent-color: var(--accent) }
+.mask-panel .compact-radius { display: flex; align-items: center; gap: 6px; width: 126px; margin: 0; flex: none; font-size: 11px }
+.mask-panel .compact-radius input { width: 44px; margin: 0; flex: none }
+.mask-actions { display: flex; gap: 8px; margin-top: 12px }
+.mask-actions button { flex: 1; min-width: 0; font-size: 12px; padding-inline: 8px }
+.mask-comparison { margin-top: 10px }
+.mask-comparison button { min-width: 0; padding-inline: 4px; font-size: 12px }
+#mask-status { font-size: 12px; margin-top: 8px; overflow-wrap: anywhere }
+#mask-status.error { color: #8c2f25 }
 @media (max-height: 600px) {
   .analysis-actions { margin-top: 10px }
   .analysis-actions .wide, .analysis-panel .analysis-actions .accent { min-height: 32px; padding-block: 4px }
+  .mask-panel { padding: 8px 10px }
+  .mask-panel .section-heading { margin-bottom: 5px }
+  .mask-panel label { margin-top: 4px; font-size: 11px }
+  .mask-operation { margin-top: 6px }
+  .mask-panel input:not([type=checkbox]), .mask-panel select { min-height: 26px; padding-block: 3px; margin-top: 2px; font-size: 12px }
+  .mask-panel .compact-radius input { margin-top: 0 }
+  .mask-actions { margin-top: 8px }
+  .mask-comparison { margin-top: 6px }
+  .mask-actions button, .mask-comparison button { min-height: 28px }
+  #mask-status { margin-top: 5px; font-size: 11px }
 }
