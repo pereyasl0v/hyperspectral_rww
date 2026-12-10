@@ -167,6 +167,8 @@ function syncMaskControls() {
 }
 function loadMaskSettings(output) {
   const config = output?.filtered?.parameters;
+  const percentile = output?.filtered?.threshold?.percentile ?? output?.parameters?.percentile ?? 98;
+  byId("anomaly").value = byId("anomaly-slider").value = percentile;
   byId("closing-enabled").checked = !!config?.closing_radius;
   byId("closing-radius").value = config?.closing_radius || 1;
   byId("geometry-enabled").checked = !!config?.geometry;
@@ -188,12 +190,28 @@ function showMask(filtered) {
   selectedLayer = maskLayer(method, filtered);
   render();
 }
+function selectMaskMode(filters) {
+  byId("mask-threshold-pane").hidden = filters;
+  byId("mask-filters-pane").hidden = !filters;
+  byId("threshold-note").hidden = filters;
+  byId("mask-filter-info").hidden = !filters;
+  byId("mask-mode-threshold").setAttribute("aria-pressed", String(!filters));
+  byId("mask-mode-filters").setAttribute("aria-pressed", String(filters));
+  for (const info of document.querySelectorAll("details.info[open]")) info.open = false;
+}
+function maskSettingsChanged() {
+  syncMaskControls();
+  byId("mask-status").classList.remove("error");
+  byId("mask-status").textContent = "Параметры изменены. Обновите маску.";
+}
 async function applyMask(showOriginal = false) {
   const current = active, method = byId("mask-method").value;
   const output = current?.analyses?.[method];
   if (!output || current.filtering || current.analyzing) return;
   const feedback = byId("mask-status");
   try {
+    const percentile = byId("anomaly").valueAsNumber;
+    if (!Number.isFinite(percentile) || !(percentile > 0 && percentile < 100)) throw Error("Процентиль маски должен быть между 0 и 100.");
     const config = {closing_radius:0, geometry:byId("geometry-enabled").checked ? 1 : 0,
       min_area:1, max_area:0, max_length:0, max_elongation:0, min_extent:0, connectivity:8};
     if (byId("closing-enabled").checked) {
@@ -217,6 +235,7 @@ async function applyMask(showOriginal = false) {
       if (!Number.isFinite(config.min_extent) || config.min_extent < 0 || config.min_extent > 1) throw Error("Заполненность должна быть от 0 до 100%.");
     }
     const params = new URLSearchParams(config);
+    params.set("percentile", percentile);
     params.set("result", output.base.split("/")[2]);
     current.filtering = true;
     byId("apply-mask").setAttribute("aria-busy", "true");
@@ -229,7 +248,7 @@ async function applyMask(showOriginal = false) {
     syncResults();
     if (byId("mask-method").value === method) {
       loadMaskSettings(output);
-      showMask(!showOriginal);
+      showMask(!showOriginal && !!(result.parameters.geometry || result.parameters.closing_radius));
     }
   } catch (error) {
     if (active === current) {
@@ -311,7 +330,7 @@ function render() {
       const label = selectedLayer === "mean" ? "Среднее изображение" : (filtered ? "После фильтрации · " : isMask ? "Маска · " : "") + output.label;
       image.onload = () => { if (layerRequest === id) display(image, label); };
       image.onerror = () => { if (layerRequest === id) showStatus("Результат недоступен. Повторите анализ.", true); };
-      image.src = output.base + (filtered ? output.filtered.image : derived[selectedLayer]);
+      image.src = output.base + (filtered ? output.filtered.image : isMask && output.filtered?.raw_image ? output.filtered.raw_image : derived[selectedLayer]);
       byId("download").href = output.base + "archive.zip";
       return;
     }
@@ -402,11 +421,9 @@ async function analyze() {
   try {
     const params = new URLSearchParams(current.params);
     const { lower, upper } = visualSettings();
-    const anomaly = byId("anomaly").valueAsNumber;
-    if (!(anomaly > 0 && anomaly < 100)) throw Error("Процентиль отклонений должен быть между 0 и 100.");
     params.set("lower", lower);
     params.set("upper", upper);
-    params.set("anomaly", anomaly);
+    params.delete("anomaly");
     const method = byId("analysis-method").value;
     const reference = byId("sam-reference").value;
     params.set("method", method);
@@ -454,10 +471,9 @@ async function analyze() {
     byId("download").hidden = false;
     byId("download").href = output.base + "archive.zip";
     byId("analyze").textContent = "Пересчитать";
-    feedback.textContent = output.label + " · выделено " + output.count.toLocaleString("ru-RU") +
-      (output.parameters.invalid_pixels ? " · без спектра " + output.parameters.invalid_pixels.toLocaleString("ru-RU") : "");
+    feedback.textContent = "Карта значений рассчитана.";
 
-    selectedLayer = method === "global_rx" ? "mask" : method + "_mask";
+    selectedLayer = method === "global_rx" ? "distance" : method + "_distance";
     render();
   } catch (error) {
     if (current === active) {
@@ -522,14 +538,31 @@ byId("mask-method").onchange = () => {
   showMask(!!output?.filtered);
 };
 byId("apply-mask").onclick = () => applyMask();
-byId("reset-mask").onclick = () => { loadMaskSettings(null); return applyMask(true); };
+byId("reset-mask").onclick = () => {
+  const percentile = byId("anomaly").value;
+  loadMaskSettings(null);
+  byId("anomaly").value = byId("anomaly-slider").value = percentile;
+  return applyMask(true);
+};
+byId("mask-mode-threshold").onclick = () => selectMaskMode(false);
+byId("mask-mode-filters").onclick = () => selectMaskMode(true);
+byId("anomaly").oninput = () => {
+  byId("anomaly-slider").value = byId("anomaly").value;
+  maskSettingsChanged();
+};
+byId("anomaly-slider").oninput = () => {
+  byId("anomaly").value = byId("anomaly-slider").value;
+  maskSettingsChanged();
+};
+byId("anomaly").onchange = byId("anomaly-slider").onchange = () => applyMask();
+byId("anomaly").onkeydown = event => {
+  if (event.key === "Enter") { event.preventDefault(); return applyMask(); }
+};
 byId("show-raw-mask").onclick = () => showMask(false);
 byId("show-filtered-mask").onclick = () => showMask(true);
 for (const id of ["closing-enabled", "geometry-enabled", "closing-radius", "filter-min-area", "filter-max-area", "filter-max-length", "filter-elongation", "filter-extent", "filter-connectivity"]) {
   byId(id).onchange = () => {
-    syncMaskControls();
-    byId("mask-status").classList.remove("error");
-    byId("mask-status").textContent = "Параметры изменены. Нажмите «Применить».";
+    maskSettingsChanged();
   };
 }
 byId("stretch").onchange = render;

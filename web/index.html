@@ -110,7 +110,7 @@
     </section>
     <section class="panel analysis-panel" id="analysis-settings" role="tabpanel" aria-labelledby="tab-analysis" hidden>
       <div class="section-heading"><h2>Анализ</h2>
-        <details class="info"><summary aria-label="Справка по анализу" title="Справка по анализу">i</summary><div class="info-body"><p id="method-note">Махаланобис оценивает отклонение от фона всего снимка по исходным отсчётам.</p><p id="threshold-note">Маска выделяет значения строго выше выбранного процентиля. Порог не задаёт вероятность обнаружения объекта.</p><p>Расчёт запускается кнопкой. Масштаб, положение и выбор пикселя сохраняются.</p></div></details>
+        <details class="info"><summary aria-label="Справка по анализу" title="Справка по анализу">i</summary><div class="info-body"><p id="method-note">Махаланобис оценивает отклонение от фона всего снимка по исходным отсчётам.</p><p>Кнопка рассчитывает карту значений. Порог и пространственные фильтры настраиваются затем во вкладке «Маска».</p></div></details>
       </div>
       <fieldset id="analysis-controls" disabled>
         <label for="analysis-method">Метод</label>
@@ -126,8 +126,6 @@
         </div>
         <div id="rx-controls" hidden><label for="rx-components">Спектральные признаки</label>
           <select id="rx-components"><option value="8">PCA · 8 компонент</option><option value="16">PCA · 16 компонент</option><option value="0">Все каналы</option></select></div>
-        <label for="anomaly">Порог маски</label>
-        <div class="with-unit"><input id="anomaly" type="number" step="any" min="0" max="100" value="98" aria-describedby="threshold-note"><span>процентиль</span></div>
       </fieldset>
       <div class="analysis-actions"><button class="accent wide" id="analyze" disabled>Рассчитать</button>
       <a id="download" class="wide link" hidden aria-label="Скачать результаты ZIP" title="Скачать результаты ZIP">Скачать ZIP</a>
@@ -138,16 +136,25 @@
 
     </section>
     <section class="panel mask-panel" id="mask-settings" role="tabpanel" aria-labelledby="tab-mask" hidden>
-      <div class="section-heading"><h2>Фильтрация маски</h2>
+      <div class="section-heading"><h2>Маска отклонений</h2>
         <details class="info"><summary aria-label="Справка по фильтрации" title="Справка по фильтрации">i</summary><div class="info-body">
-          <p>Замыкание соединяет разрывы квадратом со стороной 2r + 1. Затем проверяются размеры и форма связных областей. Исходная маска сохраняется, каждый запуск начинается с неё.</p>
+          <p id="threshold-note">Маска выделяет значения строго выше выбранного процентиля. При изменении порога используется готовая карта SAM/RX. Ползунок обновляет маску после отпускания, число — после подтверждения ввода. Процентиль не задаёт вероятность обнаружения объекта.</p>
+          <div id="mask-filter-info" hidden><p>Замыкание соединяет разрывы квадратом со стороной 2r + 1. Затем проверяются размеры и форма связных областей. Каждый запуск начинается с карты значений и текущего порога.</p>
           <p>Площадь — число пикселей. Длина — большая сторона обрамляющего прямоугольника. Вытянутость — отношение главных осей по моментам пикселей. Заполненность — доля выделенных пикселей внутри прямоугольника, зависит от поворота области.</p>
-          <p>Пустые верхние границы отключают ограничения. При 8-связности учитываются соседи по диагонали. Фильтры могут исключать полезные объекты и соединять соседние области.</p>
+          <p>Пустые верхние границы отключают ограничения. При 8-связности учитываются соседи по диагонали. Сброс фильтров сохраняет порог.</p></div>
         </div></details>
       </div>
       <fieldset id="mask-controls" disabled>
         <label for="mask-method">Результат</label>
         <select id="mask-method"><option id="mask-option-global" value="global_rx" disabled>Махаланобис</option><option id="mask-option-local" value="local_rx" disabled>Локальный RX</option><option id="mask-option-sam" value="sam" disabled>SAM</option></select>
+        <div class="mode-switch mask-subtabs" role="group" aria-label="Настройки маски"><button id="mask-mode-threshold" type="button" aria-pressed="true" aria-controls="mask-threshold-pane">Порог</button><button id="mask-mode-filters" type="button" aria-pressed="false" aria-controls="mask-filters-pane">Фильтры</button></div>
+        <div class="mask-subpanes">
+        <div id="mask-threshold-pane">
+          <label for="anomaly">Порог маски</label>
+          <div class="with-unit"><input id="anomaly" type="number" step="any" min="0" max="100" value="98" aria-describedby="threshold-note"><span>процентиль</span></div>
+          <input id="anomaly-slider" type="range" min="0.1" max="99.9" step="0.1" value="98" aria-label="Процентиль маски">
+        </div>
+        <div id="mask-filters-pane" hidden>
         <div class="mask-operation"><label class="check-label"><input id="closing-enabled" type="checkbox">Замыкание</label>
           <label class="compact-radius">Радиус, пикс.<input id="closing-radius" type="number" min="1" max="12" step="1" value="1" disabled></label></div>
         <label class="check-label"><input id="geometry-enabled" type="checkbox">Геометрический отбор</label>
@@ -159,9 +166,10 @@
           <div class="pair"><label>Заполненность от, %<input id="filter-extent" type="number" min="0" max="100" step="any" value="0"></label>
             <label>Связность<select id="filter-connectivity"><option value="8">8 соседей</option><option value="4">4 соседа</option></select></label></div>
         </fieldset>
+        </div></div>
       </fieldset>
-      <div class="mask-actions"><button id="apply-mask" type="button" class="accent" disabled>Применить</button><button id="reset-mask" type="button" disabled>Сбросить</button></div>
-      <div class="mode-switch mask-comparison" role="group" aria-label="Сравнение масок"><button id="show-raw-mask" type="button" disabled aria-pressed="false">Исходная</button><button id="show-filtered-mask" type="button" disabled aria-pressed="false">После фильтрации</button></div>
+      <div class="mask-actions"><button id="apply-mask" type="button" class="accent" disabled>Обновить маску</button><button id="reset-mask" type="button" disabled>Сброс фильтров</button></div>
+      <div class="mode-switch mask-comparison" role="group" aria-label="Сравнение масок"><button id="show-raw-mask" type="button" disabled aria-pressed="false">По порогу</button><button id="show-filtered-mask" type="button" disabled aria-pressed="false">После фильтров</button></div>
       <p class="note" id="mask-status" role="status" aria-live="polite"></p>
     </section>
     <section class="panel" id="geometry" role="tabpanel" aria-labelledby="tab-file" hidden><div class="section-heading"><h2>Параметры файла</h2>

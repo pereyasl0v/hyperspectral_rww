@@ -20,6 +20,7 @@ from PIL import Image
 from main import analyze_rww, LOWER_PERCENTILE, UPPER_PERCENTILE, ANOMALY_PERCENTILE
 from mask_filters import MaskFilterConfig, filter_mask, save_regions
 from mahalanobis.overlay import highlight_anomalies
+from mahalanobis.anomaly_mask import calculate_percentile_threshold
 from visualization.rgb_image_saver import save_rgb_image
 from rww_reader import RWWConfig, detect_config
 from visualization.rgb_builder import rgb_indices
@@ -175,7 +176,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in STATIC:
             name, mime = STATIC[path]
             return self.file(ASSETS / name, mime)
-        match = re.fullmatch(r"/results/([0-9a-f]{32})/(archive\.zip|visualization/(?:rgb|preview|mean_spectrum|channels/channel_\d{2,3})\.png|mahalanobis/mahalanobis_(?:distance|anomalies_red)\.png|(?:local_rx|sam)/(?:score|anomalies)\.png|filtered/anomalies\.png)", path)
+        match = re.fullmatch(r"/results/([0-9a-f]{32})/(archive\.zip|visualization/(?:rgb|preview|mean_spectrum|channels/channel_\d{2,3})\.png|mahalanobis/mahalanobis_(?:distance|anomalies_red)\.png|(?:local_rx|sam)/(?:score|anomalies)\.png|filtered/(?:threshold_anomalies|anomalies)\.png)", path)
         if not match:
             return self.send_error(404)
         key, name = match.groups()
@@ -244,21 +245,32 @@ class Handler(BaseHTTPRequestHandler):
             original = json.loads((folder / "result.json").read_text(encoding="utf-8"))
             math_name = "mahalanobis" if original["method"] == "global_rx" else original["method"]
             output = folder / "output"
-            raw = np.load(output / math_name / "anomaly_mask.npy", allow_pickle=False)
             distance = np.load(output / math_name / "distance_map.npy", allow_pickle=False, mmap_mode="r")
-            mask, summary, regions = filter_mask(raw, config, valid=np.isfinite(distance))
+            percentile = float(value("percentile", original["parameters"]["percentile"]))
+            threshold = calculate_percentile_threshold(distance, percentile)
+            valid = np.isfinite(distance)
+            raw = valid & (distance > threshold)
+            mask, summary, regions = filter_mask(raw, config, valid=valid)
             del distance
+            threshold_parameters = {"percentile": percentile, "value": threshold}
             with Image.open(output / "visualization/mean_spectrum.png") as image:
                 base = np.asarray(image, dtype=np.float32) / 255
-            parameters = {"calculation": original["parameters"], "filters": config.to_dict(),
-                          "order": ["closing", "valid_pixels", "geometry"], "summary": summary}
+            calculation = {k: v for k, v in original["parameters"].items() if k not in ("percentile", "threshold")}
+            parameters = {"calculation": calculation, "threshold": threshold_parameters, "filters": config.to_dict(),
+                          "order": ["threshold", "closing", "valid_pixels", "geometry"], "summary": summary}
             # Сначала готовим все файлы. Сбой расчёта не уничтожает предыдущий вариант.
             with TemporaryDirectory(prefix="mask-", dir=folder) as temp:
                 prepared = Path(temp) / "filtered"
                 prepared.mkdir()
+                np.save(prepared / "threshold_mask.npy", raw)
                 np.save(prepared / "anomaly_mask.npy", mask)
+                initial = np.load(output / math_name / "anomaly_mask.npy", allow_pickle=False)
+                if np.array_equal(raw, initial):
+                    shutil.copyfile(output / original["layers"]["mask"], prepared / "threshold_anomalies.png")
+                else:
+                    save_rgb_image(highlight_anomalies(base, raw), prepared / "threshold_anomalies.png")
                 if np.array_equal(mask, raw):
-                    shutil.copyfile(output / original["layers"]["mask"], prepared / "anomalies.png")
+                    shutil.copyfile(prepared / "threshold_anomalies.png", prepared / "anomalies.png")
                 else:
                     save_rgb_image(highlight_anomalies(base, mask), prepared / "anomalies.png")
                 save_regions(regions, prepared / "components.csv")
@@ -278,8 +290,10 @@ class Handler(BaseHTTPRequestHandler):
         except OSError as error:
             self.log_error("Ошибка фильтрации: %s", error)
             return self.json(500, {"error": "Не удалось сохранить обработанную маску"})
-        self.json(200, {"method": original["method"], "image": "filtered/anomalies.png?v=" + secrets.token_hex(8),
-                        "summary": summary, "parameters": config.to_dict()})
+        version = secrets.token_hex(8)
+        self.json(200, {"method": original["method"], "image": "filtered/anomalies.png?v=" + version,
+                        "raw_image": "filtered/threshold_anomalies.png?v=" + version,
+                        "threshold": threshold_parameters, "summary": summary, "parameters": config.to_dict()})
 
     def process_upload(self, url, size):
         key = secrets.token_hex(16)

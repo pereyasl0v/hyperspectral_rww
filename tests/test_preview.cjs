@@ -220,8 +220,10 @@ test("analysis sends SAM and local RX parameters only on demand and preserves th
         if(holdFilter) await new Promise(resolve=>{releaseFilter=resolve;});
         const parameters=Object.fromEntries(new URLSearchParams(url.split("?")[1]));
         for(const key of Object.keys(parameters)) if(key!=="result") parameters[key]=Number(parameters[key]);
+        const percentile=parameters.percentile;
+        delete parameters.percentile;
         parameters.geometry=!!parameters.geometry;
-        return {ok:true,json:async()=>({method:"sam",image:"filtered/anomalies.png?v=test",
+        return {ok:true,json:async()=>({method:"sam",image:"filtered/anomalies.png?v=test",raw_image:"filtered/threshold_anomalies.png?v=test",threshold:{percentile,value:.5},
           summary:{raw_pixels:8,pixels:parameters.geometry?4:8,components_before:3,components_after:parameters.geometry?1:3},parameters})};
       }
       const method=new URLSearchParams(url.split("?")[1]).get("method");
@@ -243,14 +245,37 @@ test("analysis sends SAM and local RX parameters only on demand and preserves th
   worker.onmessage({data:{action:"spectrum",id:worker.request.id,x:2,y:3,spectrum:[8,16]}});
   assert.equal(get("sam-pixel").textContent,"X 2 · Y 3");
   assert.equal(get("analyze").disabled,false);
+  get("anomaly").value="77";
   await get("analyze").onclick();
   let params=new URLSearchParams(calls.at(-1).url.split("?")[1]);
   assert.equal(params.get("method"),"sam");
   assert.equal(params.get("pixel_x"),"2");
   assert.equal(params.get("pixel_y"),"3");
+  assert.equal(params.has("anomaly"),false);
+  assert.equal(get("layer-name").textContent,"sam");
   assert.equal(draws.at(-1),false);
   assert.equal(get("result-sam-score").disabled,false);
   const samUrl=loaded.at(-1).replace("anomalies.png","score.png");
+  get("mask-mode-filters").onclick();
+  assert.equal(get("mask-filters-pane").hidden,false);
+  assert.equal(get("mask-threshold-pane").hidden,true);
+  get("mask-mode-threshold").onclick();
+  assert.equal(get("mask-threshold-pane").hidden,false);
+  const beforeThreshold=calls.length;
+  get("anomaly-slider").value="90";
+  get("anomaly-slider").oninput();
+  assert.equal(get("anomaly").value,"90");
+  assert.equal(calls.length,beforeThreshold);
+  await get("anomaly-slider").onchange();
+  assert.equal(new URLSearchParams(calls.at(-1).url.split("?")[1]).get("percentile"),"90");
+  assert(calls.at(-1).url.startsWith("/filter-mask?"));
+  assert.equal(calls.at(-1).options.body,undefined);
+  assert.equal(draws.at(-1),false);
+  assert.match(loaded.at(-1),/filtered\/threshold_anomalies.png\?v=test/);
+  get("anomaly").value="85";
+  await get("anomaly").onchange();
+  assert.equal(new URLSearchParams(calls.at(-1).url.split("?")[1]).get("percentile"),"85");
+  assert.equal(calls.filter(call=>call.url.startsWith("/analyze?")).length,1);
   const previousCalls=calls.length;
   get("closing-enabled").checked=true;
   get("geometry-enabled").checked=true;
@@ -270,7 +295,7 @@ test("analysis sends SAM and local RX parameters only on demand and preserves th
   assert.match(loaded.at(-1),/filtered\/anomalies.png\?v=test/);
   const filteredCalls=calls.length;
   get("show-raw-mask").onclick();
-  assert.equal(loaded.at(-1),samUrl.replace("score.png","anomalies.png"));
+  assert.equal(loaded.at(-1),samUrl.replace("sam/score.png","filtered/threshold_anomalies.png?v=test"));
   get("show-filtered-mask").onclick();
   assert.equal(calls.length,filteredCalls);
   get("closing-radius").value="0";
@@ -281,7 +306,8 @@ test("analysis sends SAM and local RX parameters only on demand and preserves th
   filterParams=new URLSearchParams(calls.at(-1).url.split("?")[1]);
   assert.equal(filterParams.get("closing_radius"),"0");
   assert.equal(filterParams.get("geometry"),"0");
-  assert.equal(loaded.at(-1),samUrl.replace("score.png","anomalies.png"));
+  assert.equal(filterParams.get("percentile"),"85");
+  assert.equal(loaded.at(-1),samUrl.replace("sam/score.png","filtered/threshold_anomalies.png?v=test"));
   get("analysis-method").value="local_rx";
   get("analysis-method").onchange();
   assert.equal(get("local-controls").hidden,false);
@@ -292,11 +318,13 @@ test("analysis sends SAM and local RX parameters only on demand and preserves th
   assert.equal(params.get("inner"),"1");
   assert.equal(params.get("outer"),"5");
   assert.equal(params.get("components"),"8");
+  assert.equal(params.has("anomaly"),false);
   const before=calls.length;
   get("result-view").value="sam_distance";
   get("result-view").onchange({target:get("result-view")});
   assert.equal(calls.length,before);
   assert.equal(loaded.at(-1),samUrl);
+  assert.equal(get("anomaly").value,85);
   assert.equal(get("download").href,samUrl.replace("sam/score.png","archive.zip"));
   assert.equal(draws.at(-1),false);
   get("analysis-method").value="global_rx";

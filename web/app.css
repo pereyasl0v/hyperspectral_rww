@@ -230,7 +230,13 @@ details.info { position: relative; flex-shrink: 0; margin: 0 }
 #sam-pixel { display: block; margin-top: 6px; font: 12px ui-monospace, monospace; color: var(--muted) }
 #analysis-status { overflow-wrap: anywhere }
 #local-controls .pair { gap: 8px }
+.mask-panel { display: flex; flex-direction: column }
+.mask-panel #mask-controls { display: flex; flex-direction: column; flex: 1; min-height: 0 }
 .mask-panel label { font-size: 12px; margin-top: 6px; margin-bottom: 3px }
+.mask-subtabs { margin-top: 10px; flex: none }
+.mask-subtabs button { font-size: 12px }
+.mask-subpanes { flex: 1; min-height: 0; padding-top: 6px }
+.mask-actions, .mask-comparison, #mask-status { flex: none }
 .mask-panel input:not([type=checkbox]), .mask-panel select { min-height: 30px; padding: 4px 6px; font-size: 12px }
 .mask-panel .pair { gap: 8px }
 .mask-operation { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px }

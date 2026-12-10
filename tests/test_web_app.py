@@ -185,7 +185,8 @@ class WebAnalysisTests(unittest.TestCase):
         self.assertEqual(filtered["method"], "local_rx")
         self.request(result["base"] + filtered["image"])
         for suffix in ("&closing_radius=13", "&geometry=1&min_area=20&max_area=5", "&max_elongation=nan",
-                       "&min_extent=2", "&geometry=yes", "&connectivity=6", "&min_area=1.5"):
+                       "&min_extent=2", "&geometry=yes", "&connectivity=6", "&min_area=1.5",
+                       "&percentile=0", "&percentile=100", "&percentile=nan", "&percentile=inf", "&percentile=wrong"):
             with self.subTest(suffix=suffix), self.assertRaises(HTTPError) as invalid:
                 self.request(query + suffix, b"")
             self.assertEqual(invalid.exception.code, 400)
@@ -197,6 +198,39 @@ class WebAnalysisTests(unittest.TestCase):
             self.request("/filter-mask?result=" + "0" * 32, b"")
         self.assertEqual(missing.exception.code, 404)
         self.assertTrue(json.load(missing.exception)["error"])
+
+    def test_threshold_changes_reuse_score_maps_for_every_method(self):
+        cube = np.random.default_rng(42).integers(1, 256, (7, 8, 4), dtype=np.uint8)
+        cube[0, 0] = 0
+        for method in ("global_rx", "local_rx", "sam"):
+            query = f"/analyze?x=8&k=4&header=0&method={method}&inner=1&outer=5&reference=pixel&pixel_x=1&pixel_y=1"
+            result = json.loads(self.request(query, cube.transpose(0, 2, 1).tobytes()))
+            math_name = "mahalanobis" if method == "global_rx" else method
+            original_zip = self.request(result["base"] + "archive.zip")
+            with ZipFile(io.BytesIO(original_zip)) as bundle:
+                original_score = bundle.read(math_name + "/distance_map.npy")
+                original_mask = bundle.read(math_name + "/anomaly_mask.npy")
+                scores = np.load(io.BytesIO(original_score))
+            key = result["base"].split("/")[2]
+            with patch("web_app.analyze_rww", side_effect=AssertionError("Повторный спектральный расчёт")):
+                for percentile in (50, 90, 25):
+                    with self.subTest(method=method, percentile=percentile):
+                        payload = json.loads(self.request(f"/filter-mask?result={key}&percentile={percentile}", b""))
+                        value = np.percentile(scores[np.isfinite(scores)], percentile)
+                        expected = np.isfinite(scores) & (scores > value)
+                        self.assertEqual(payload["threshold"]["percentile"], percentile)
+                        self.assertAlmostEqual(payload["threshold"]["value"], value)
+                        self.assertEqual(payload["summary"]["pixels"], int(expected.sum()))
+                        self.assertEqual(self.request(result["base"] + payload["image"]), self.request(result["base"] + payload["raw_image"]))
+                        with ZipFile(io.BytesIO(self.request(result["base"] + "archive.zip"))) as bundle:
+                            self.assertEqual(bundle.read(math_name + "/distance_map.npy"), original_score)
+                            self.assertEqual(bundle.read(math_name + "/anomaly_mask.npy"), original_mask)
+                            np.testing.assert_array_equal(np.load(io.BytesIO(bundle.read("filtered/threshold_mask.npy"))), expected)
+                            np.testing.assert_array_equal(np.load(io.BytesIO(bundle.read("filtered/anomaly_mask.npy"))), expected)
+                            settings = json.loads(bundle.read("filtered/parameters.json"))
+                            self.assertEqual(settings["threshold"]["percentile"], percentile)
+                            self.assertEqual(settings["order"][0], "threshold")
+                            self.assertNotIn("percentile", settings["calculation"])
 
     def test_large_invalid_upload_returns_same_detail_as_precheck(self):
         size = 4 * 1024**2 + 1
