@@ -20,5 +20,8 @@ def create_anomaly_mask(
     if not 0.0 < percentile < 100.0:
         raise ValueError("percentile должен быть между 0 и 100")
 
-    threshold = float(np.percentile(distance_map, percentile))
-    return distance_map > threshold
+    valid = np.isfinite(distance_map)
+    if not valid.any():
+        raise ValueError("Карта не содержит определённых значений")
+    threshold = float(np.percentile(distance_map[valid], percentile))
+    return valid & (distance_map > threshold)

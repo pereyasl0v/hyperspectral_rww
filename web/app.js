@@ -6,6 +6,8 @@ const derived = {
   mean: "visualization/mean_spectrum.png",
   distance: "mahalanobis/mahalanobis_distance.png",
   mask: "mahalanobis/mahalanobis_anomalies_red.png",
+  local_rx_distance: "local_rx/score.png", local_rx_mask: "local_rx/anomalies.png",
+  sam_distance: "sam/score.png", sam_mask: "sam/anomalies.png",
 };
 let active, generation = 0, selection;
 let layerRequest = 0, spectrumRequest = 0, timer;
@@ -16,6 +18,8 @@ function selectPixel(x, y) {
   byId("chart").hidden = false;
   byId("chart").setAttribute("aria-busy", "true");
   byId("spectrum-status").textContent = "";
+  active.spectrumPending = true;
+  syncAnalysisControls();
   active.worker.postMessage({ action: "spectrum", id, x, y });
 }
 function drawSpectrum(values) {
@@ -108,6 +112,32 @@ function reset() {
   byId("analysis-status").textContent = "";
   byId("file-info").textContent = "";
   showStatus("");
+  syncAnalysisControls();
+}
+function syncAnalysisControls() {
+  const method = byId("analysis-method").value;
+  const sam = method === "sam", local = method === "local_rx" || (sam && byId("sam-reference").value === "local");
+  const pixel = sam && byId("sam-reference").value === "pixel";
+  byId("sam-controls").hidden = !sam;
+  byId("local-controls").hidden = !local;
+  byId("rx-controls").hidden = method !== "local_rx";
+  byId("sam-pixel").hidden = !pixel;
+  byId("sam-pixel").textContent = active?.spectrumPending ? "Чтение спектра…" : pixelSpectrum
+    ? "X " + pixelSpectrum.x + " · Y " + pixelSpectrum.y : "Выберите пиксель на снимке";
+  byId("analyze").disabled = !active?.visible || active.analyzing || (pixel && (!pixelSpectrum || active.spectrumPending));
+  byId("method-note").textContent = method === "local_rx"
+    ? "RX сравнивает пиксель с фоном в квадратном окне, исключая центральную зону. У границ окно обрезается. PCA сохраняет компоненты с наибольшей дисперсией. Ковариация регуляризуется с коэффициентом 0,01. Все каналы требуют больше времени."
+    : sam ? "SAM сравнивает форму спектров. Угол дан в радианах. Больший угол означает большее отличие от эталона. Маска выделяет отличающиеся спектры. Нулевые спектры исключаются. Координаты эталона отсчитываются от нуля."
+    : "Махаланобис оценивает отклонение от фона всего снимка по исходным отсчётам.";
+}
+function analysisForLayer(layer) {
+  const method = layer.startsWith("sam_") ? "sam" : layer.startsWith("local_rx_") ? "local_rx" : "global_rx";
+  return layer === "mean" ? active.analysis : active.analyses?.[method];
+}
+function syncResults() {
+  for (const [prefix, method] of [["global", "global_rx"], ["local", "local_rx"], ["sam", "sam"]]) {
+    byId("result-" + prefix + "-score").disabled = byId("result-" + prefix + "-mask").disabled = !active?.analyses?.[method];
+  }
 }
 function visualSettings() {
   const lower = byId("lower").valueAsNumber, upper = byId("upper").valueAsNumber;
@@ -128,7 +158,7 @@ function display(drawable, label) {
   viewport.setImage(drawable, !active.visible);
   active.visible = true;
   byId("save-png").disabled = false;
-  byId("analyze").disabled = active.analyzing;
+  syncAnalysisControls();
   byId("analysis-controls").disabled = false;
   byId("layer-name").textContent = label;
   showStatus("");
@@ -166,12 +196,15 @@ function render() {
   syncControls();
   try {
     if (Object.hasOwn(derived, selectedLayer)) {
-      if (!active.analysis) return;
+      const output = analysisForLayer(selectedLayer);
+      if (!output) return;
       const image = new Image();
-      const label = byId("result-view").selectedOptions[0].textContent;
+      const isMask = selectedLayer === "mask" || selectedLayer.endsWith("_mask");
+      const label = selectedLayer === "mean" ? "Среднее изображение" : (isMask ? "Маска · " : "") + output.label;
       image.onload = () => { if (layerRequest === id) display(image, label); };
       image.onerror = () => { if (layerRequest === id) showStatus("Результат недоступен. Повторите анализ.", true); };
-      image.src = active.analysis.base + derived[selectedLayer];
+      image.src = output.base + derived[selectedLayer];
+      byId("download").href = output.base + "archive.zip";
       return;
     }
     const options = viewOptions();
@@ -186,12 +219,14 @@ function render() {
         if (data.action === "spectrum") {
           if (data.id !== spectrumRequest) return;
           byId("chart").setAttribute("aria-busy", "false");
+          current.spectrumPending = false;
           byId("spectrum-status").textContent = data.error || "";
           if (data.spectrum) {
             pixelSpectrum = { values: data.spectrum, x: data.x, y: data.y };
             byId("spectrum-title").textContent = "Сигнатура · X " + data.x + " · Y " + data.y;
             drawSpectrum(data.spectrum);
           }
+          syncAnalysisControls();
           return;
         }
         if (data.id !== layerRequest) return;
@@ -221,7 +256,8 @@ async function openFile(file, title, version) {
     const prefix = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
     const meta = await requestJson("/validate?" + params + "&size=" + file.size + "&prefix=" + prefix);
     if (version !== generation) return;
-    active = { file, meta, params, controller: new AbortController(), analyzing: false, visible: false };
+    active = { file, meta, params, analyses: {}, controller: new AbortController(), analyzing: false, visible: false };
+    syncResults();
     byId("file-info").textContent = (meta.bits_per_sample + " бит на отсчёт") + " · " +
       meta.x + " × " + meta.y + " пикс. · Каналов: " + meta.k + " · " +
       (file.size / 1024 ** 2).toLocaleString("ru-RU", { maximumFractionDigits: 1 }) + " МиБ";
@@ -263,6 +299,23 @@ async function analyze() {
     params.set("lower", lower);
     params.set("upper", upper);
     params.set("anomaly", anomaly);
+    const method = byId("analysis-method").value;
+    const reference = byId("sam-reference").value;
+    params.set("method", method);
+    params.set("reference", reference);
+    if (method === "local_rx" || (method === "sam" && reference === "local")) {
+      const inner = byId("inner-window").valueAsNumber, outer = byId("outer-window").valueAsNumber;
+      if (!(Number.isInteger(inner) && Number.isInteger(outer) && inner >= 1 && inner < outer && outer <= 101 && inner % 2 && outer % 2))
+        throw Error("Окна должны быть нечётными: исключение меньше фона, фон не больше 101 пикс.");
+      params.set("inner", inner);
+      params.set("outer", outer);
+    }
+    if (method === "local_rx") params.set("components", byId("rx-components").value);
+    if (method === "sam" && reference === "pixel") {
+      if (!pixelSpectrum || current.spectrumPending) throw Error("Выберите эталонный пиксель на снимке.");
+      params.set("pixel_x", pixelSpectrum.x);
+      params.set("pixel_y", pixelSpectrum.y);
+    }
     if (selectedLayer === "channel") {
       const { window, band } = viewOptions();
       if (window) {
@@ -281,14 +334,19 @@ async function analyze() {
       headers: { "X-RWW-Client": "web" }, body: current.file, signal: current.controller.signal });
     if (current !== active) return;
     current.analysis = output;
+    current.analyses[method] = output;
+    if (output.retained) for (const [name, result] of Object.entries(current.analyses)) {
+      if (!output.retained.includes(result.base.split("/")[2])) delete current.analyses[name];
+    }
+    syncResults();
     byId("result-tools").hidden = false;
     byId("download").hidden = false;
     byId("download").href = output.base + "archive.zip";
     byId("analyze").textContent = "Пересчитать";
-    feedback.textContent = "Выделено пикселей: " + output.count.toLocaleString("ru-RU") +
-      " · процентиль " + anomaly.toLocaleString("ru-RU");
+    feedback.textContent = output.label + " · выделено " + output.count.toLocaleString("ru-RU") +
+      (output.parameters.invalid_pixels ? " · без спектра " + output.parameters.invalid_pixels.toLocaleString("ru-RU") : "");
 
-    selectedLayer = "mask";
+    selectedLayer = method === "global_rx" ? "mask" : method + "_mask";
     render();
   } catch (error) {
     if (current === active) {
@@ -297,7 +355,8 @@ async function analyze() {
     }
   } finally {
     if (current === active) {
-      current.analyzing = byId("analyze").disabled = false;
+      current.analyzing = false;
+      syncAnalysisControls();
       byId("analyze").textContent = current.analysis ? "Пересчитать" : "Рассчитать";
       byId("analyze").setAttribute("aria-busy", "false");
     }
@@ -333,6 +392,7 @@ byId("geometry-form").onsubmit = e => {
   openFile(file, title, ++generation);
 };
 byId("analyze").onclick = analyze;
+byId("analysis-method").onchange = byId("sam-reference").onchange = syncAnalysisControls;
 byId("mode-channel").onclick = () => { selectedLayer = "channel"; render(); };
 byId("mode-rgb").onclick = () => { selectedLayer = "rgb"; render(); };
 byId("result-view").onchange = e => {

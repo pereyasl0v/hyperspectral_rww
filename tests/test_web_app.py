@@ -88,6 +88,41 @@ class WebAnalysisTests(unittest.TestCase):
                 self.request(path, body)
             self.assertEqual(removed.exception.code, 404)
 
+    def test_sam_export_reference_units_and_masks(self):
+        cube = np.array([[[1, 0], [0, 1], [1, 1], [2, 0], [0, 0]]], dtype=np.uint8)
+        raw = cube.transpose(0, 2, 1).tobytes()
+        result = json.loads(self.request("/analyze?x=5&k=2&header=0&method=sam&reference=pixel&pixel_x=0&pixel_y=0&anomaly=50", raw))
+        self.assertEqual(result["method"], "sam")
+        self.assertEqual(result["parameters"]["unit"], "rad")
+        self.assertEqual(result["parameters"]["invalid_pixels"], 1)
+        with ZipFile(io.BytesIO(self.request(result["base"] + "archive.zip"))) as bundle:
+            values = np.load(io.BytesIO(bundle.read("sam/distance_map.npy")))
+            np.testing.assert_allclose(values[0, :4], [0, np.pi/2, np.pi/4, 0], atol=1e-7)
+            np.testing.assert_array_equal(np.load(io.BytesIO(bundle.read("sam/reference_spectrum.npy"))), [1, 0])
+            parameters = json.loads(bundle.read("sam/parameters.json"))
+            self.assertEqual(parameters["pixel"], [0, 0])
+        for layer in result["layers"].values():
+            with Image.open(io.BytesIO(self.request(result["base"] + layer))) as image:
+                self.assertEqual(image.size, (5, 1))
+
+    def test_local_rx_and_sam_local_http(self):
+        cube = np.random.default_rng(7).integers(1, 256, (7, 8, 4), dtype=np.uint8)
+        for method in ("local_rx", "sam"):
+            result = json.loads(self.request(f"/analyze?x=8&k=4&header=0&method={method}&inner=1&outer=5", cube.transpose(0, 2, 1).tobytes()))
+            self.assertEqual(result["method"], method)
+            self.assertEqual(result["parameters"]["outer"], 5)
+            with ZipFile(io.BytesIO(self.request(result["base"] + "archive.zip"))) as bundle:
+                values = np.load(io.BytesIO(bundle.read(method + "/distance_map.npy")))
+                self.assertTrue(np.isfinite(values).all())
+                self.assertEqual(values.shape, (7, 8))
+            self.request(result["base"] + result["layers"]["distance"])
+        for query in ("method=unknown", "method=local_rx&outer=4", "method=local_rx&inner=9&outer=5",
+                      "method=sam&reference=pixel", "method=sam&reference=pixel&pixel_x=8&pixel_y=0",
+                      "method=sam&reference=wrong", "method=local_rx&components=7"):
+            with self.subTest(query=query), self.assertRaises(HTTPError) as invalid:
+                self.request("/analyze?x=8&k=4&header=0&" + query, cube.transpose(0, 2, 1).tobytes())
+            self.assertEqual(invalid.exception.code, 400)
+
     def test_profile_hint_and_retry(self):
         # Один кадр младшего профиля не образует полного кадра старшего.
         size = 1024 + 696 * 64

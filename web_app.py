@@ -19,6 +19,7 @@ import numpy as np
 from main import analyze_rww, LOWER_PERCENTILE, UPPER_PERCENTILE, ANOMALY_PERCENTILE
 from rww_reader import RWWConfig, detect_config
 from visualization.rgb_builder import rgb_indices
+from spectral_methods import validate_windows
 
 ASSETS = Path(__file__).with_name("web")
 MAX_UPLOAD = 256 * 1024**2
@@ -40,8 +41,25 @@ def read_parameters(query, size, prefix=b""):
         lower = float(args.get("lower", [LOWER_PERCENTILE])[0])
         upper = float(args.get("upper", [UPPER_PERCENTILE])[0])
         anomaly = float(args.get("anomaly", [ANOMALY_PERCENTILE])[0])
+        inner = int(args.get("inner", [5])[0])
+        outer = int(args.get("outer", [21])[0])
+        components = int(args.get("components", [8])[0])
     except ValueError:
         raise ValueError("Параметры должны быть числами") from None
+    method = args.get("method", ["global_rx"])[0]
+    reference = args.get("reference", ["local"])[0]
+    if method not in ("global_rx", "local_rx", "sam"):
+        raise ValueError("Неизвестный метод анализа")
+    if reference not in ("local", "mean", "pixel") or components not in (0, 8, 16):
+        raise ValueError("Проверьте эталон SAM и число компонент RX")
+    if method == "local_rx" or (method == "sam" and reference == "local"):
+        validate_windows(inner, outer)
+    pixel = None
+    if method == "sam" and reference == "pixel":
+        try:
+            pixel = tuple(int(args[name][0]) for name in ("pixel_x", "pixel_y"))
+        except (KeyError, ValueError):
+            raise ValueError("Выберите эталонный пиксель на изображении") from None
     detected = detect_config(prefix)
     if args.get("geometry") == ["auto"]:
         if detected is None:
@@ -73,6 +91,8 @@ def read_parameters(query, size, prefix=b""):
         raise ValueError(message)
     if not 2 <= frames * x <= MAX_PIXELS or frames > 65_535:
         raise ValueError("Допустимо от 2 до 4 млн пикселей и до 65535 кадров")
+    if pixel is not None and not (0 <= pixel[0] < x and 0 <= pixel[1] < frames):
+        raise ValueError("Эталонный пиксель за границами изображения")
     if not 0 <= lower < upper <= 100 or not 0 < anomaly < 100:
         raise ValueError("Нужны 0 ≤ нижний < верхний ≤ 100 и 0 < порог аномалий < 100")
     preview = None
@@ -87,7 +107,9 @@ def read_parameters(query, size, prefix=b""):
     elif args.get("view") == ["reference"] and config.packed12 and (x, k) == (1392, 128):
         # Окно отображения из сопоставления с эталонным снимком. Расчёты используют исходный RAW.
         preview = (97, 89, 163)
-    return config, dict(lower=lower, upper=upper, anomaly=anomaly, preview=preview)
+    return config, dict(lower=lower, upper=upper, anomaly=anomaly, preview=preview,
+                        method=method, inner=inner, outer=outer, components=components,
+                        reference=reference, pixel=pixel)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -149,7 +171,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in STATIC:
             name, mime = STATIC[path]
             return self.file(ASSETS / name, mime)
-        match = re.fullmatch(r"/results/([0-9a-f]{32})/(archive\.zip|visualization/(?:rgb|preview|mean_spectrum|channels/channel_\d{2,3})\.png|mahalanobis/mahalanobis_(?:distance|anomalies_red)\.png)", path)
+        match = re.fullmatch(r"/results/([0-9a-f]{32})/(archive\.zip|visualization/(?:rgb|preview|mean_spectrum|channels/channel_\d{2,3})\.png|mahalanobis/mahalanobis_(?:distance|anomalies_red)\.png|(?:local_rx|sam)/(?:score|anomalies)\.png)", path)
         if not match:
             return self.send_error(404)
         key, name = match.groups()
@@ -223,6 +245,7 @@ class Handler(BaseHTTPRequestHandler):
                           key=lambda p: p.stat().st_mtime, reverse=True)
         for old in previous[KEEP_RESULTS - 1:]:
             shutil.rmtree(old)
+        result["retained"] = [folder.name] + [p.name for p in previous[:KEEP_RESULTS - 1]]
         self.json(HTTPStatus.OK, result)
 
 

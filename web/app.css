@@ -227,6 +227,9 @@ details.info { position: relative; flex-shrink: 0; margin: 0 }
 
 .analysis-actions { display: flex; align-items: stretch; gap: 8px; margin-top: 16px }
 .analysis-actions .wide, .analysis-panel .analysis-actions .accent { flex: 1; width: auto; margin: 0; min-height: 36px; padding: 6px 8px; font-size: 13px }
+#sam-pixel { display: block; margin-top: 6px; font: 12px ui-monospace, monospace; color: var(--muted) }
+#analysis-status { overflow-wrap: anywhere }
+#local-controls .pair { gap: 8px }
 @media (max-height: 600px) {
   .analysis-actions { margin-top: 10px }
   .analysis-actions .wide, .analysis-panel .analysis-actions .accent { min-height: 32px; padding-block: 4px }

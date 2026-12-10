@@ -182,3 +182,93 @@ test("pixel spectrum updates and expansion do not redraw or reset the image", as
   assert.equal(get("plot").getAttribute("viewBox"),"0 0 320 110");
   assert.equal(draws,1);
 });
+
+test("analysis sends SAM and local RX parameters only on demand and preserves the viewport", async () => {
+  const elements = new Map(), draws = [], calls = [], loaded = [];
+  const labels = {distance:"Махаланобис",mask:"Маска · Махаланобис",sam_distance:"SAM · угол, рад",sam_mask:"Маска отличий · SAM",local_rx_mask:"Маска · локальный RX"};
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, {
+      value:"", attrs:{}, hidden:true, disabled:false, textContent:"", children:[],
+      classList:{toggle(){},add(){},remove(){}},
+      setAttribute(k,v){this.attrs[k]=v;},getAttribute(k){return this.attrs[k];},
+      replaceChildren(){this.children=[];},appendChild(child){this.children.push(child);},
+      get valueAsNumber(){return Number(this.value);},
+      get selectedOptions(){return [{textContent:labels[this.value] || this.value}];},
+    });
+    return elements.get(id);
+  };
+  let select, worker, serial = 0;
+  const retained = [];
+  class Worker {
+    constructor(){worker=this;}
+    postMessage(data){this.request=data;}
+    terminate(){}
+  }
+  class Image {
+    set src(value){loaded.push(value); this.onload();}
+  }
+  const ctx = vm.createContext({
+    document:{getElementById:get,createElementNS:()=>get("svg-"+Math.random()),querySelectorAll:()=>[],addEventListener(){}},
+    window:{addEventListener(){},matchMedia:()=>({matches:false,addEventListener(){}})},
+    createViewport:({onSelect})=>{select=onSelect;return {clear(){},setImage:(image,reset)=>draws.push(reset)};},
+    Worker,Image,ImageData:class {},AbortController,URLSearchParams,setTimeout,clearTimeout,
+    FormData:class extends URLSearchParams {constructor(){super({geometry:"auto"});}},
+    fetch:async (url,options)=>{
+      calls.push({url,options});
+      if(url.startsWith("/validate")) return {ok:true,json:async()=>({x:3,y:4,k:2,header:0,packed12:false,bits_per_sample:8,rgb:[0,1,1]})};
+      const method=new URLSearchParams(url.split("?")[1]).get("method");
+      const key=(++serial).toString(16).padStart(32,"0");
+      retained.push(key);
+      if(retained.length>3) retained.shift();
+      return {ok:true,json:async()=>({method,base:"/results/"+key+"/",count:2,label:method,parameters:{invalid_pixels:0},retained:[...retained]})};
+    },
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname,"../web/app.js"),"utf8"),ctx);
+  for(const [id,value] of Object.entries({lower:"1",upper:"98",anomaly:"98","analysis-method":"sam","sam-reference":"pixel","inner-window":"1","outer-window":"5","rx-components":"8"})) get(id).value=value;
+  const file=new Blob([new Uint8Array(24)]);file.name="test.rww";
+  ctx.selectFile(file);
+  await new Promise(resolve=>setImmediate(resolve));
+  worker.onmessage({data:{id:worker.request.id,pixels:new Uint8ClampedArray(48)}});
+  assert.equal(calls.length,1);
+  assert.equal(get("analyze").disabled,true);
+  select(2,3);
+  worker.onmessage({data:{action:"spectrum",id:worker.request.id,x:2,y:3,spectrum:[8,16]}});
+  assert.equal(get("sam-pixel").textContent,"X 2 · Y 3");
+  assert.equal(get("analyze").disabled,false);
+  await get("analyze").onclick();
+  let params=new URLSearchParams(calls.at(-1).url.split("?")[1]);
+  assert.equal(params.get("method"),"sam");
+  assert.equal(params.get("pixel_x"),"2");
+  assert.equal(params.get("pixel_y"),"3");
+  assert.equal(draws.at(-1),false);
+  assert.equal(get("result-sam-score").disabled,false);
+  const samUrl=loaded.at(-1).replace("anomalies.png","score.png");
+  get("analysis-method").value="local_rx";
+  get("analysis-method").onchange();
+  assert.equal(get("local-controls").hidden,false);
+  assert.equal(get("sam-controls").hidden,true);
+  await get("analyze").onclick();
+  params=new URLSearchParams(calls.at(-1).url.split("?")[1]);
+  assert.equal(params.get("method"),"local_rx");
+  assert.equal(params.get("inner"),"1");
+  assert.equal(params.get("outer"),"5");
+  assert.equal(params.get("components"),"8");
+  const before=calls.length;
+  get("result-view").value="sam_distance";
+  get("result-view").onchange({target:get("result-view")});
+  assert.equal(calls.length,before);
+  assert.equal(loaded.at(-1),samUrl);
+  assert.equal(get("download").href,samUrl.replace("sam/score.png","archive.zip"));
+  assert.equal(draws.at(-1),false);
+  get("analysis-method").value="global_rx";
+  await get("analyze").onclick();
+  get("analysis-method").value="local_rx";
+  await get("analyze").onclick();
+  assert.equal(get("result-sam-score").disabled,true);
+  assert.equal(get("result-local-score").disabled,false);
+  get("outer-window").value="4";
+  const previous=calls.length;
+  await get("analyze").onclick();
+  assert.equal(calls.length,previous);
+  assert.match(get("analysis-status").textContent,/нечётными/);
+});

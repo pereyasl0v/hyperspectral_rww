@@ -82,7 +82,10 @@
         <div id="result-tools" class="control-section" hidden>
           <label for="result-view">Результаты анализа</label>
           <select id="result-view"><option value="">Выбрать изображение…</option>
-            <option value="mean">Среднее изображение</option><option value="distance">Квадрат расстояния Махаланобиса</option><option value="mask">Маска отклонений</option></select>
+            <option value="mean">Среднее изображение</option>
+            <optgroup label="Махаланобис"><option id="result-global-score" value="distance" disabled>Квадрат расстояния Махаланобиса</option><option id="result-global-mask" value="mask" disabled>Маска · Махаланобис</option></optgroup>
+            <optgroup label="Локальный RX"><option id="result-local-score" value="local_rx_distance" disabled>Локальный RX · D²</option><option id="result-local-mask" value="local_rx_mask" disabled>Маска · локальный RX</option></optgroup>
+            <optgroup label="Спектральный угол SAM"><option id="result-sam-score" value="sam_distance" disabled>SAM · угол, рад</option><option id="result-sam-mask" value="sam_mask" disabled>Маска отличий · SAM</option></optgroup></select>
         </div>
       </fieldset>
     </section>
@@ -106,10 +109,23 @@
     </section>
     <section class="panel analysis-panel" id="analysis-settings" role="tabpanel" aria-labelledby="tab-analysis" hidden>
       <div class="section-heading"><h2>Анализ</h2>
-        <details class="info"><summary aria-label="Справка по анализу" title="Справка по анализу">i</summary><div class="info-body"><p>Расстояния Махаланобиса рассчитываются по исходным спектральным векторам пикселей.</p><p id="threshold-note">Маска выделяет пиксели с расстояниями выше заданного процентиля. Например, при 98-м процентиле выделяются верхние 2% значений, за исключением совпадений на границе.</p><p>Расчёт запускается кнопкой «Рассчитать». Изображение остаётся доступным для просмотра.</p></div></details>
+        <details class="info"><summary aria-label="Справка по анализу" title="Справка по анализу">i</summary><div class="info-body"><p id="method-note">Махаланобис оценивает отклонение от фона всего снимка по исходным отсчётам.</p><p id="threshold-note">Маска выделяет значения строго выше выбранного процентиля. Порог не задаёт вероятность обнаружения объекта.</p><p>Расчёт запускается кнопкой. Масштаб, положение и выбор пикселя сохраняются.</p></div></details>
       </div>
       <fieldset id="analysis-controls" disabled>
-        <label for="anomaly">Порог выделения отклонений</label>
+        <label for="analysis-method">Метод</label>
+        <select id="analysis-method"><option value="global_rx">Махаланобис</option><option value="local_rx">Локальный RX</option><option value="sam">Спектральный угол SAM</option></select>
+        <div id="sam-controls" hidden>
+          <label for="sam-reference">Сравнить с</label>
+          <select id="sam-reference"><option value="local">Локальный фон</option><option value="mean">Средний спектр снимка</option><option value="pixel">Выбранный пиксель</option></select>
+          <output id="sam-pixel" hidden>Выберите пиксель на снимке</output>
+        </div>
+        <div id="local-controls" hidden>
+          <div class="pair"><label>Окно фона, пикс.<input id="outer-window" type="number" min="3" max="101" step="2" value="21"></label>
+            <label>Исключение, пикс.<input id="inner-window" type="number" min="1" max="99" step="2" value="5"></label></div>
+        </div>
+        <div id="rx-controls" hidden><label for="rx-components">Спектральные признаки</label>
+          <select id="rx-components"><option value="8">PCA · 8 компонент</option><option value="16">PCA · 16 компонент</option><option value="0">Все каналы</option></select></div>
+        <label for="anomaly">Порог маски</label>
         <div class="with-unit"><input id="anomaly" type="number" step="any" min="0" max="100" value="98" aria-describedby="threshold-note"><span>процентиль</span></div>
       </fieldset>
       <div class="analysis-actions"><button class="accent wide" id="analyze" disabled>Рассчитать</button>

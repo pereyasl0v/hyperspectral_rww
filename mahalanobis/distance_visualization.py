@@ -22,10 +22,13 @@ def stretch_distance_map(
     if not 0.0 <= lower_percentile < upper_percentile <= 100.0:
         raise ValueError("Некорректные процентили")
 
-    low, high = np.percentile(distance_map, [lower_percentile, upper_percentile])
+    valid = np.isfinite(distance_map)
+    if not valid.any():
+        return np.zeros_like(distance_map, dtype=np.float32)
+    low, high = np.percentile(distance_map[valid], [lower_percentile, upper_percentile])
     low = float(low)
     high = float(high)
     if high <= low:
         return np.zeros_like(distance_map, dtype=np.float32)
 
-    return np.clip((distance_map - low) / (high - low), 0.0, 1.0).astype(np.float32)
+    return np.where(valid, np.clip((distance_map - low) / (high - low), 0.0, 1.0), 0).astype(np.float32)
