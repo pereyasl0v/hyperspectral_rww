@@ -41,12 +41,17 @@ test("RAW8: RGB, constant plane and switching channel without reopening the file
 
 test("viewport keeps the zoom anchor, pans within image bounds and preserves view across layers", () => {
   const elements = new Map();
+  const rasterDraws = [];
   let canvasResets = 0;
   function get(id) {
     if (!elements.has(id)) elements.set(id, {
       clientWidth: 800, clientHeight: 450, style: {}, events: {},
       getBoundingClientRect: () => ({left:0, top:0}),
-      getContext: () => ({putImageData() {}, drawImage() {}}),
+      getContext: () => ({
+        clearRect() { if(id === "raster") rasterDraws.push(["clear"]); },
+        putImageData(data) { if(id === "raster") rasterDraws.push(["base",data]); },
+        drawImage(data) { if(id === "raster") rasterDraws.push(["image",data]); },
+      }),
       get valueAsNumber() { return Number(this.value); },
       addEventListener(name, fn) { this.events[name] = fn; },
       focus() {}, setPointerCapture() {},
@@ -76,7 +81,8 @@ test("viewport keeps the zoom anchor, pans within image bounds and preserves vie
   stage.onpointerdown({button:0,pointerId:1,clientX:200,clientY:200});
   stage.onpointermove({pointerId:1,clientX:100,clientY:150});
   assert.equal(raster.style.transform, "translate(-340px,-150px) scale(1)");
-  viewer.setImage(new ImageData(1600, 900), false);
+  const background = new ImageData(1600, 900);
+  viewer.setImage(background, false);
   assert.equal(canvasResets,2);
   assert.equal(raster.style.transform, "translate(-340px,-150px) scale(1)");
   stage.onpointerup({pointerId:1});
@@ -85,6 +91,20 @@ test("viewport keeps the zoom anchor, pans within image bounds and preserves vie
   stage.onpointerup({pointerId:2});
   assert.deepEqual(picked, [[440,250]]);
   assert.equal(get("pixel-marker").hidden,false);
+  const transform = raster.style.transform, marker = {...get("pixel-marker").style};
+  const mask = {width:1600,height:900};
+  viewer.setOverlay(mask);
+  assert.deepEqual(rasterDraws.slice(-3),[["clear"],["base",background],["image",mask]]);
+  assert.equal(canvasResets,2);
+  assert.equal(raster.style.transform,transform);
+  assert.deepEqual({...get("pixel-marker").style},marker);
+  const nextMask = {width:1600,height:900};
+  viewer.setOverlay(nextMask);
+  assert.deepEqual(rasterDraws.slice(-3),[["clear"],["base",background],["image",nextMask]]);
+  viewer.setOverlay(null);
+  assert.deepEqual(rasterDraws.slice(-2),[["clear"],["base",background]]);
+  assert.throws(()=>viewer.setOverlay({width:1,height:1}),/Размер маски/);
+  assert.equal(canvasResets,2);
   stage.onkeydown({key:"0",preventDefault() {}});
   assert.equal(get("zoom").value, 50);
   assert.equal(get("overview").hidden, false);
@@ -184,7 +204,7 @@ test("pixel spectrum updates and expansion do not redraw or reset the image", as
 });
 
 test("analysis sends SAM and local RX parameters only on demand and preserves the viewport", async () => {
-  const elements = new Map(), draws = [], calls = [], loaded = [];
+  const elements = new Map(), draws = [], calls = [], loaded = [], overlays = [], backgrounds = [];
   const labels = {distance:"Махаланобис",mask:"Маска · Махаланобис",sam_distance:"SAM · угол, рад",sam_mask:"Маска отличий · SAM",local_rx_mask:"Маска · локальный RX"};
   const get = id => {
     if (!elements.has(id)) elements.set(id, {
@@ -210,7 +230,7 @@ test("analysis sends SAM and local RX parameters only on demand and preserves th
   const ctx = vm.createContext({
     document:{getElementById:get,createElementNS:()=>get("svg-"+Math.random()),querySelectorAll:()=>[],addEventListener(){}},
     window:{addEventListener(){},matchMedia:()=>({matches:false,addEventListener(){}})},
-    createViewport:({onSelect})=>{select=onSelect;return {clear(){},setImage:(image,reset)=>draws.push(reset)};},
+    createViewport:({onSelect})=>{select=onSelect;return {clear(){},setImage:(image,reset,mask)=>{draws.push(reset);backgrounds.push({image,mask});},setOverlay:mask=>overlays.push(mask)};},
     Worker,Image,ImageData:class {},AbortController,URLSearchParams,setTimeout,clearTimeout,
     FormData:class extends URLSearchParams {constructor(){super({geometry:"auto"});}},
     fetch:async (url,options)=>{
@@ -223,7 +243,7 @@ test("analysis sends SAM and local RX parameters only on demand and preserves th
         const percentile=parameters.percentile;
         delete parameters.percentile;
         parameters.geometry=!!parameters.geometry;
-        return {ok:true,json:async()=>({method:"sam",image:"filtered/anomalies.png?v=test",raw_image:"filtered/threshold_anomalies.png?v=test",threshold:{percentile,value:.5},
+        return {ok:true,json:async()=>({method:"sam",image:"filtered/anomalies.png?v=test",raw_image:"filtered/threshold_anomalies.png?v=test",overlay:"filtered/mask.png?v=test",raw_overlay:"filtered/threshold_mask.png?v=test",threshold:{percentile,value:.5},
           summary:{raw_pixels:8,pixels:parameters.geometry?4:8,components_before:3,components_after:parameters.geometry?1:3},parameters})};
       }
       const method=new URLSearchParams(url.split("?")[1]).get("method");
@@ -262,6 +282,7 @@ test("analysis sends SAM and local RX parameters only on demand and preserves th
   get("mask-mode-threshold").onclick();
   assert.equal(get("mask-threshold-pane").hidden,false);
   const beforeThreshold=calls.length;
+  const beforeThresholdBackground=backgrounds.at(-1).image, beforeThresholdDraws=draws.length;
   get("anomaly-slider").value="90";
   get("anomaly-slider").oninput();
   assert.equal(get("anomaly").value,"90");
@@ -271,7 +292,10 @@ test("analysis sends SAM and local RX parameters only on demand and preserves th
   assert(calls.at(-1).url.startsWith("/filter-mask?"));
   assert.equal(calls.at(-1).options.body,undefined);
   assert.equal(draws.at(-1),false);
-  assert.match(loaded.at(-1),/filtered\/threshold_anomalies.png\?v=test/);
+  assert.match(loaded.at(-1),/filtered\/threshold_mask.png\?v=test/);
+  assert.equal(draws.length,beforeThresholdDraws);
+  assert.equal(backgrounds.at(-1).image,beforeThresholdBackground);
+  assert(overlays.at(-1));
   get("anomaly").value="85";
   await get("anomaly").onchange();
   assert.equal(new URLSearchParams(calls.at(-1).url.split("?")[1]).get("percentile"),"85");
@@ -292,10 +316,10 @@ test("analysis sends SAM and local RX parameters only on demand and preserves th
   assert.equal(filterParams.get("min_extent"),"0.2");
   assert.equal(get("result-sam-filtered").disabled,false);
   assert.equal(draws.at(-1),false);
-  assert.match(loaded.at(-1),/filtered\/anomalies.png\?v=test/);
+  assert.match(loaded.at(-1),/filtered\/mask.png\?v=test/);
   const filteredCalls=calls.length;
   get("show-raw-mask").onclick();
-  assert.equal(loaded.at(-1),samUrl.replace("sam/score.png","filtered/threshold_anomalies.png?v=test"));
+  assert.equal(loaded.at(-1),samUrl.replace("sam/score.png","filtered/threshold_mask.png?v=test"));
   get("show-filtered-mask").onclick();
   assert.equal(calls.length,filteredCalls);
   get("closing-radius").value="0";
@@ -307,7 +331,32 @@ test("analysis sends SAM and local RX parameters only on demand and preserves th
   assert.equal(filterParams.get("closing_radius"),"0");
   assert.equal(filterParams.get("geometry"),"0");
   assert.equal(filterParams.get("percentile"),"85");
-  assert.equal(loaded.at(-1),samUrl.replace("sam/score.png","filtered/threshold_anomalies.png?v=test"));
+  assert.equal(loaded.at(-1),samUrl.replace("sam/score.png","filtered/threshold_mask.png?v=test"));
+  get("mode-rgb").onclick();
+  worker.onmessage({data:{id:worker.request.id,pixels:new Uint8ClampedArray(48).fill(17)}});
+  const rgbBackground=backgrounds.at(-1).image, rgbDraws=draws.length;
+  get("anomaly").value="86";
+  await get("anomaly").onchange();
+  assert.equal(draws.length,rgbDraws);
+  assert.equal(backgrounds.at(-1).image,rgbBackground);
+  assert.match(get("layer-name").textContent,/^RGB · Маска/);
+  get("band").value="2";
+  get("mode-channel").onclick();
+  worker.onmessage({data:{id:worker.request.id,pixels:new Uint8ClampedArray(48).fill(23)}});
+  const bandBackground=backgrounds.at(-1).image, bandDraws=draws.length;
+  get("anomaly").value="85";
+  await get("anomaly").onchange();
+  assert.equal(draws.length,bandDraws);
+  assert.equal(backgrounds.at(-1).image,bandBackground);
+  assert.match(get("layer-name").textContent,/^Канал 2 · Маска/);
+  // Отложенный ответ канала должен обновить подложку, сохранив уже загруженную маску.
+  get("mode-rgb").onclick();
+  const rgbRequest=worker.request.id;
+  await get("apply-mask").onclick();
+  const currentOverlay=overlays.at(-1);
+  worker.onmessage({data:{id:rgbRequest,pixels:new Uint8ClampedArray(48).fill(31)}});
+  assert.equal(backgrounds.at(-1).mask,currentOverlay);
+  assert.match(get("layer-name").textContent,/^RGB · Маска/);
   get("analysis-method").value="local_rx";
   get("analysis-method").onchange();
   assert.equal(get("local-controls").hidden,false);

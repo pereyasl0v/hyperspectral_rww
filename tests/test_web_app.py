@@ -67,6 +67,14 @@ class WebAnalysisTests(unittest.TestCase):
         expected = np.sum((centered @ np.linalg.pinv(covariance)) * centered, axis=1).reshape(5, 7)
         mask = expected > np.percentile(expected, 80)
         self.assertEqual(result["count"], int(mask.sum()))
+        with Image.open(io.BytesIO(self.request(result["base"] + result["layers"]["mask_layer"]))) as image:
+            self.assertEqual(image.mode, "RGBA")
+            layer = np.asarray(image)
+            np.testing.assert_array_equal(layer[:, :, 3], mask.astype(np.uint8) * 217)
+            base = Image.new("RGBA", image.size, (7, 61, 113, 255))
+            composed = np.asarray(Image.alpha_composite(base, image))
+            np.testing.assert_array_equal(composed[~mask], np.asarray(base)[~mask])
+            self.assertTrue(np.all(composed[mask, 0] > 7))
         with ZipFile(io.BytesIO(self.request(result["base"] + "archive.zip"))) as bundle:
             def array(filename):
                 return np.load(io.BytesIO(bundle.read("mahalanobis/" + filename + ".npy")))
@@ -159,6 +167,10 @@ class WebAnalysisTests(unittest.TestCase):
             self.assertEqual(filtered["summary"]["components_before"], 3)
             self.assertEqual(filtered["summary"]["components_after"], 1)
             self.request(result["base"] + filtered["image"])
+            for name, count in (("overlay", 9), ("raw_overlay", 74)):
+                with Image.open(io.BytesIO(self.request(result["base"] + filtered[name]))) as image:
+                    self.assertEqual(image.mode, "RGBA")
+                    self.assertEqual(int((np.asarray(image)[:, :, 3] > 0).sum()), count)
             new_zip = self.request(result["base"] + "archive.zip")
             self.assertNotEqual(old_zip, new_zip)
             with ZipFile(io.BytesIO(new_zip)) as bundle:
@@ -221,6 +233,10 @@ class WebAnalysisTests(unittest.TestCase):
                         self.assertEqual(payload["threshold"]["percentile"], percentile)
                         self.assertAlmostEqual(payload["threshold"]["value"], value)
                         self.assertEqual(payload["summary"]["pixels"], int(expected.sum()))
+                        for name in ("overlay", "raw_overlay"):
+                            with Image.open(io.BytesIO(self.request(result["base"] + payload[name]))) as image:
+                                self.assertEqual(image.mode, "RGBA")
+                                np.testing.assert_array_equal(np.asarray(image)[:, :, 3], expected.astype(np.uint8) * 217)
                         self.assertEqual(self.request(result["base"] + payload["image"]), self.request(result["base"] + payload["raw_image"]))
                         with ZipFile(io.BytesIO(self.request(result["base"] + "archive.zip"))) as bundle:
                             self.assertEqual(bundle.read(math_name + "/distance_map.npy"), original_score)

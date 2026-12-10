@@ -11,7 +11,7 @@ from mahalanobis.anomaly_mask import create_anomaly_mask
 from mahalanobis.covariance import calculate_covariance_matrix
 from mahalanobis.distance import calculate_mahalanobis_distance_map
 from mahalanobis.distance_visualization import stretch_distance_map
-from mahalanobis.image_saver import save_anomaly_overlay, save_distance_map
+from mahalanobis.image_saver import save_anomaly_overlay, save_distance_map, save_mask_layer
 from mahalanobis.mean_spectrum import calculate_mean_spectrum
 from mahalanobis.overlay import highlight_anomalies
 from rww_reader import RWWConfig, read_rww
@@ -116,11 +116,13 @@ def analyze_rww(path: Path, output: Path, config: RWWConfig | None = None, *,
     save_distance_map(stretch_distance_map(distance), math_dir / score_name)
     save_anomaly_overlay(highlight_anomalies(mean_image, mask),
                          math_dir / mask_name)
+    save_mask_layer(mask, math_dir / "mask.png")
     (math_dir / "parameters.json").write_text(json.dumps(parameters, ensure_ascii=False, indent=2), encoding="utf-8")
     return {"x": x, "y": y, "k": k, "spectrum": spectrum.tolist(), "count": int(mask.sum()),
             "method": method, "parameters": parameters, "label": label,
             "layers": {"distance": f"{math_dir.name}/{score_name}",
-                       "mask": f"{math_dir.name}/{mask_name}"}}
+                       "mask": f"{math_dir.name}/{mask_name}",
+                       "mask_layer": f"{math_dir.name}/mask.png"}}
 
 
 def main() -> None:

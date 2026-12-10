@@ -6,6 +6,7 @@ function createViewport({ onSelect = () => {} } = {}) {
   const map = get("overview"), extent = get("extent");
   const pointers = new Map();
   let width = 0, height = 0, scale = 1, left = 0, top = 0, fitted = true;
+  let baseImage = null, overlay = null;
   let previousWidth = stage.clientWidth, previousHeight = stage.clientHeight;
   const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
   const fitScale = () => Math.min(stage.clientWidth / width, stage.clientHeight / height);
@@ -75,16 +76,31 @@ function createViewport({ onSelect = () => {} } = {}) {
     top = -Number(e.target.value) / 1000 * Math.max(0, height * scale - stage.clientHeight);
     paint();
   };
-  function setImage(drawable, reset) {
+  function drawLayers() {
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, width, height);
+    if (baseImage instanceof ImageData) ctx.putImageData(baseImage, 0, 0);
+    else ctx.drawImage(baseImage, 0, 0);
+    if (overlay) ctx.drawImage(overlay, 0, 0);
+  }
+  function setOverlay(drawable) {
+    if (!baseImage) return;
+    if (drawable && (drawable.width !== width || drawable.height !== height))
+      throw Error("Размер маски не совпадает с изображением");
+    overlay = drawable;
+    drawLayers();
+    updateOverview();
+  }
+  function setImage(drawable, reset, mask = null) {
     const changed = width !== drawable.width || height !== drawable.height;
     if (reset || changed) { selected = null; get("pixel-marker").hidden = true; }
     width = drawable.width;
     height = drawable.height;
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
-    const ctx = canvas.getContext("2d");
-    if (drawable instanceof ImageData) ctx.putImageData(drawable, 0, 0);
-    else ctx.drawImage(drawable, 0, 0);
+    baseImage = drawable;
+    overlay = mask;
+    drawLayers();
     canvas.hidden = map.hidden = get("vertical-nav").hidden = false;
     get("view-controls").disabled = false;
     get("empty").hidden = true;
@@ -106,6 +122,7 @@ function createViewport({ onSelect = () => {} } = {}) {
   }
   function clear() {
     width = height = 0;
+    baseImage = overlay = null;
     selected = null;
     get("pixel-marker").hidden = true;
     pointers.clear();
@@ -226,5 +243,5 @@ function createViewport({ onSelect = () => {} } = {}) {
     previousWidth = w;
     previousHeight = h;
   }).observe(stage);
-  return { setImage, clear };
+  return { setImage, setOverlay, clear };
 }

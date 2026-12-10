@@ -171,7 +171,9 @@ input[type=range] { height: 24px; margin: 8px 0 0; cursor: pointer }
 #vertical-nav label { white-space: nowrap; margin: 0; font-size: 12px; font-weight: 400 }
 #vertical-nav input { flex: 1; min-width: 40px; margin: 0 }
 #vertical-range { font: 12px ui-monospace, monospace; white-space: nowrap }
-.stage-footer { flex: none; min-height: 34px; border-top: 1px solid #36505a; gap: 8px; flex-wrap: wrap }
+.stage-footer { flex: none; min-height: 34px; border-top: 1px solid #36505a; gap: 8px; flex-wrap: nowrap }
+#layer-name { min-width: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#coords { flex-shrink: 0; white-space: nowrap }
 @media (max-width: 560px) {
   #vertical-nav { gap: 6px; flex-wrap: wrap }
   #vertical-nav label { flex-basis: 100% }

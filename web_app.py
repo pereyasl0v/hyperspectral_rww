@@ -21,6 +21,7 @@ from main import analyze_rww, LOWER_PERCENTILE, UPPER_PERCENTILE, ANOMALY_PERCEN
 from mask_filters import MaskFilterConfig, filter_mask, save_regions
 from mahalanobis.overlay import highlight_anomalies
 from mahalanobis.anomaly_mask import calculate_percentile_threshold
+from mahalanobis.image_saver import save_mask_layer
 from visualization.rgb_image_saver import save_rgb_image
 from rww_reader import RWWConfig, detect_config
 from visualization.rgb_builder import rgb_indices
@@ -176,7 +177,7 @@ class Handler(BaseHTTPRequestHandler):
         if path in STATIC:
             name, mime = STATIC[path]
             return self.file(ASSETS / name, mime)
-        match = re.fullmatch(r"/results/([0-9a-f]{32})/(archive\.zip|visualization/(?:rgb|preview|mean_spectrum|channels/channel_\d{2,3})\.png|mahalanobis/mahalanobis_(?:distance|anomalies_red)\.png|(?:local_rx|sam)/(?:score|anomalies)\.png|filtered/(?:threshold_anomalies|anomalies)\.png)", path)
+        match = re.fullmatch(r"/results/([0-9a-f]{32})/(archive\.zip|visualization/(?:rgb|preview|mean_spectrum|channels/channel_\d{2,3})\.png|mahalanobis/(?:mahalanobis_(?:distance|anomalies_red)|mask)\.png|(?:local_rx|sam)/(?:score|anomalies|mask)\.png|filtered/(?:threshold_anomalies|anomalies|threshold_mask|mask)\.png)", path)
         if not match:
             return self.send_error(404)
         key, name = match.groups()
@@ -264,6 +265,8 @@ class Handler(BaseHTTPRequestHandler):
                 prepared.mkdir()
                 np.save(prepared / "threshold_mask.npy", raw)
                 np.save(prepared / "anomaly_mask.npy", mask)
+                save_mask_layer(raw, prepared / "threshold_mask.png")
+                save_mask_layer(mask, prepared / "mask.png")
                 initial = np.load(output / math_name / "anomaly_mask.npy", allow_pickle=False)
                 if np.array_equal(raw, initial):
                     shutil.copyfile(output / original["layers"]["mask"], prepared / "threshold_anomalies.png")
@@ -293,6 +296,8 @@ class Handler(BaseHTTPRequestHandler):
         version = secrets.token_hex(8)
         self.json(200, {"method": original["method"], "image": "filtered/anomalies.png?v=" + version,
                         "raw_image": "filtered/threshold_anomalies.png?v=" + version,
+                        "overlay": "filtered/mask.png?v=" + version,
+                        "raw_overlay": "filtered/threshold_mask.png?v=" + version,
                         "threshold": threshold_parameters, "summary": summary, "parameters": config.to_dict()})
 
     def process_upload(self, url, size):

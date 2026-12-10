@@ -11,7 +11,7 @@ const derived = {
   filtered: "filtered/anomalies.png", local_rx_filtered: "filtered/anomalies.png", sam_filtered: "filtered/anomalies.png",
 };
 let active, generation = 0, selection;
-let layerRequest = 0, spectrumRequest = 0, timer;
+let layerRequest = 0, overlayRequest = 0, spectrumRequest = 0, timer;
 let pixelSpectrum = null;
 function selectPixel(x, y) {
   if (!active?.visible || !active.worker) return;
@@ -93,6 +93,7 @@ function reset() {
   active?.controller.abort();
   active = null;
   layerRequest++;
+  overlayRequest++;
   viewport.clear();
   byId("layers").disabled = byId("analyze").disabled = byId("save-png").disabled = true;
   pixelSpectrum = null;
@@ -279,12 +280,14 @@ function viewOptions() {
   return { ...visualSettings(), band, rgb, window };
 }
 function display(drawable, label) {
-  viewport.setImage(drawable, !active.visible);
+  active.backgroundLabel = label;
+  viewport.setImage(drawable, !active.visible, active.overlayImage || null);
   active.visible = true;
   byId("save-png").disabled = false;
   syncAnalysisControls();
   byId("analysis-controls").disabled = false;
-  byId("layer-name").textContent = label;
+  byId("layer-name").textContent = label + (active.overlayLabel ? " · " + active.overlayLabel : "");
+  byId("layer-name").title = byId("layer-name").textContent;
   showStatus("");
 }
 function changeBand(number) {
@@ -317,20 +320,45 @@ function syncControls() {
 }
 function render() {
   if (!active) return;
-  const id = ++layerRequest;
   syncControls();
   try {
+    const filtered = selectedLayer.endsWith("filtered");
+    const isMask = selectedLayer === "mask" || selectedLayer.endsWith("_mask") || filtered;
+    if (isMask) {
+      const current = active, output = analysisForLayer(selectedLayer);
+      if (!output || (filtered && !output.filtered)) return;
+      const id = ++overlayRequest, image = new Image();
+      const folder = output.method === "global_rx" ? "mahalanobis" : output.method;
+      const path = filtered ? output.filtered.overlay : output.filtered?.raw_overlay || output.layers?.mask_layer || folder + "/mask.png";
+      const label = (filtered ? "После фильтров · " : "Маска · ") + output.label;
+      image.onload = () => {
+        if (active !== current || overlayRequest !== id) return;
+        try {
+          viewport.setOverlay(image);
+          current.overlayImage = image;
+          current.overlayLabel = label;
+          byId("layer-name").textContent = current.backgroundLabel + " · " + label;
+          byId("layer-name").title = byId("layer-name").textContent;
+          showStatus("");
+        } catch (error) { showStatus(error.message, true); }
+      };
+      image.onerror = () => { if (overlayRequest === id) showStatus("Маска недоступна. Обновите её.", true); };
+      image.src = output.base + path;
+      byId("download").href = output.base + "archive.zip";
+      return;
+    }
+    const id = ++layerRequest;
+    overlayRequest++;
+    if (active.overlayImage) viewport.setOverlay(null);
+    active.overlayImage = active.overlayLabel = null;
     if (Object.hasOwn(derived, selectedLayer)) {
       const output = analysisForLayer(selectedLayer);
       if (!output) return;
       const image = new Image();
-      const filtered = selectedLayer.endsWith("filtered");
-      if (filtered && !output.filtered) return;
-      const isMask = selectedLayer === "mask" || selectedLayer.endsWith("_mask");
-      const label = selectedLayer === "mean" ? "Среднее изображение" : (filtered ? "После фильтрации · " : isMask ? "Маска · " : "") + output.label;
+      const label = selectedLayer === "mean" ? "Среднее изображение" : output.label;
       image.onload = () => { if (layerRequest === id) display(image, label); };
       image.onerror = () => { if (layerRequest === id) showStatus("Результат недоступен. Повторите анализ.", true); };
-      image.src = output.base + (filtered ? output.filtered.image : isMask && output.filtered?.raw_image ? output.filtered.raw_image : derived[selectedLayer]);
+      image.src = output.base + derived[selectedLayer];
       byId("download").href = output.base + "archive.zip";
       return;
     }
