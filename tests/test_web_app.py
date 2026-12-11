@@ -35,6 +35,15 @@ class WebAnalysisTests(unittest.TestCase):
         with urlopen(req, timeout=30) as response:
             return response.read()
 
+    def test_favicon(self):
+        from xml.etree import ElementTree
+
+        with urlopen(self.url + "/favicon.svg", timeout=30) as response:
+            self.assertEqual(response.headers.get_content_type(), "image/svg+xml")
+            self.assertEqual(ElementTree.fromstring(response.read()).tag,
+                             "{http://www.w3.org/2000/svg}svg")
+        self.assertIn(b'href="/favicon.svg"', self.request("/"))
+
     def test_packed12_upload_and_window(self):
         # 0xABC, 0x123, 0x000, 0xFFF. Первые два отсчёта — канал 1.
         prefix = pack("<8I", 1024, 0, 0, 6, 0, 0, 2, 2)

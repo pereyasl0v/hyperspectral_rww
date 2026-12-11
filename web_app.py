@@ -33,6 +33,7 @@ MAX_UPLOAD = 256 * 1024**2
 MAX_PIXELS = 4_000_000
 KEEP_RESULTS = 3
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
+          "/favicon.svg": ("favicon.svg", "image/svg+xml"),
           "/preview.js": ("preview.js", "text/javascript"),
           "/viewport.js": ("viewport.js", "text/javascript"),
           "/app.css": ("app.css", "text/css"), "/app.js": ("app.js", "text/javascript")}

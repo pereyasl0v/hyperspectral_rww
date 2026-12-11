@@ -92,6 +92,53 @@ class SpatialBrowserTests(unittest.TestCase):
                 thread.join()
 
 
+    def test_compact_viewer_toolbar(self):
+        with TemporaryDirectory() as temp:
+            server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, root=Path(temp)))
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                with sync_playwright() as playwright:
+                    browser = playwright.chromium.launch()
+                    for width, height in ((375, 812), (1440, 900)):
+                        with self.subTest(width=width, height=height):
+                            page = browser.new_page(viewport={"width": width, "height": height})
+                            errors = []
+                            page.on("pageerror", lambda error: errors.append(str(error)))
+                            page.goto(f"http://127.0.0.1:{server.server_port}")
+                            expect(page.locator(".mast, .work-head")).to_have_count(0)
+                            expect(page.locator('link[rel="icon"]')).to_have_attribute("href", "/favicon.svg")
+                            for name in ("browse", "tools-toggle", "save-png", "zoom"):
+                                expect(page.locator(".toolbar #" + name)).to_be_visible()
+                            expect(page.locator("#browse")).to_be_enabled()
+                            expect(page.locator("#tools-toggle")).to_be_enabled()
+                            expect(page.locator("#save-png")).to_be_disabled()
+                            raw = pack("<8I", 1024, 0, 0, 32, 0, 0, 4, 8).ljust(1024, b"\0")
+                            raw += bytes((i * 13 + 1) % 256 for i in range(6 * 8 * 4))
+                            with page.expect_file_chooser() as chooser:
+                                page.locator("#browse").click()
+                            chooser.value.set_files({"name": "compact.rww",
+                                "mimeType": "application/octet-stream", "buffer": raw})
+                            expect(page.locator("#save-png")).to_be_enabled()
+                            self.assertLess(page.locator(".toolbar").bounding_box()["y"], 15)
+                            if width >= 1440:
+                                self.assertLessEqual(page.locator(".toolbar").bounding_box()["height"], 42)
+                            self.assertTrue(page.evaluate("() => document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight"))
+                            if width <= 800:
+                                page.locator("#tools-toggle").click()
+                            page.locator("#tab-file").click()
+                            expect(page.locator("#file-title")).to_have_text("compact.rww")
+                            expect(page.locator("#file-title")).to_be_visible()
+                            page.locator("#tools-toggle").click()
+                            expect(page.locator("#tools")).to_be_hidden()
+                            self.assertEqual(errors, [])
+                            page.close()
+                    browser.close()
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join()
+
     def test_sidebar_layout_and_all_tabs(self):
         with TemporaryDirectory() as temp:
             server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, root=Path(temp)))
