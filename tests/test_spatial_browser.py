@@ -129,8 +129,11 @@ class SpatialBrowserTests(unittest.TestCase):
                             page.locator("#tab-file").click()
                             expect(page.locator("#file-title")).to_have_text("compact.rww")
                             expect(page.locator("#file-title")).to_be_visible()
-                            page.locator("#tools-toggle").click()
+                            page.locator("#tools-close" if width <= 800 else "#tools-toggle").click()
                             expect(page.locator("#tools")).to_be_hidden()
+                            with page.expect_download() as download:
+                                page.locator("#save-png").click()
+                            self.assertTrue(download.value.suggested_filename.endswith(".png"))
                             self.assertEqual(errors, [])
                             page.close()
                     browser.close()
