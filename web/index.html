@@ -134,8 +134,8 @@
       <div class="panel-scroll">
       <p class="panel-context note" id="analysis-context">Откройте RWW-файл для анализа.</p>
       <fieldset id="analysis-controls" disabled>
-        <label for="analysis-method">Метод</label>
-        <select id="analysis-method"><option value="global_rx">Махаланобис</option><option value="local_rx">Локальный RX</option><option value="sam">Спектральный угол SAM</option></select>
+        <div id="method-controls"><label for="analysis-method">Метод</label>
+        <select id="analysis-method"><option value="global_rx">Махаланобис</option><option value="local_rx">Локальный RX</option><option value="sam">Спектральный угол SAM</option></select></div>
         <div id="sam-controls" hidden>
           <label for="sam-reference">Сравнить с</label>
           <select id="sam-reference"><option value="local">Локальный фон</option><option value="mean">Средний спектр снимка</option><option value="pixel">Выбранный пиксель</option></select>
@@ -261,7 +261,7 @@
       <form id="geometry-form"><div class="panel-scroll">
         <p id="geometry-info" class="panel-context note">Файл не открыт.</p>
         <button type="button" class="wide" id="file-browse">Открыть другой файл</button>
-        <label>Профиль<select name="geometry" id="preset"><option value="auto">Из заголовка RWW</option><option value="1392,128">1392 × 128</option><option value="696,64">696 × 64</option><option value="custom">Свои размеры</option></select></label>
+        <div id="file-profile"><label>Профиль<select name="geometry" id="preset"><option value="auto">Из заголовка RWW</option><option value="1392,128">1392 × 128</option><option value="696,64">696 × 64</option><option value="custom">Свои размеры</option></select></label></div>
         <fieldset id="manual" hidden disabled><div class="pair"><label>Ширина X<input id="x" name="x" type="number" min="1" max="16384" value="1392" required></label><label>Каналы K<input id="k" name="k" type="number" min="2" max="512" value="128" required></label></div>
         <label>Заголовок, байт<input name="header" type="number" min="0" value="1024" required></label></fieldset>
         </div><div class="panel-footer"><button class="wide" type="submit" id="reopen" disabled>Применить к файлу</button></div>

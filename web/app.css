@@ -439,3 +439,22 @@ details.info { position: relative; flex-shrink: 0; margin: 0 }
   #tools .panel-scroll, #tools .spatial-scroll { overflow: visible; margin: 0; padding: 0 }
   #tools #spatial-form, #tools #geometry-form { display: block }
 }
+
+/* При расширении до рабочей области используем ширину, а не только высоту. */
+#tools[data-wide=true] > .spatial-active { display: flex; align-items: baseline; justify-content: space-between; gap: 3px 8px; flex-wrap: wrap }
+#tools[data-roomy=true] .spatial-scroll { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); align-content: start; align-items: start; gap: 12px }
+#tools[data-roomy=true] .spatial-preview { margin-top: 0 }
+#tools[data-roomy=true] #analysis-controls { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 4px 12px; align-items: start }
+#tools[data-roomy=true] #method-controls { grid-column: 1; grid-row: 1 }
+#tools[data-roomy=true] #sam-controls, #tools[data-roomy=true] #rx-controls { grid-column: 2; grid-row: 1 }
+#tools[data-roomy=true] #local-controls { grid-column: 1/-1; grid-row: 2 }
+#tools[data-roomy=true] #geometry-filters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); column-gap: 12px }
+#tools[data-roomy=true] #spatial-area-scale { grid-column: 1/-1 }
+#tools[data-roomy=true] #layers:has(#channel-tools:not([hidden])):has(#result-tools:not([hidden])) { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; gap: 8px 12px }
+#tools[data-roomy=true] #layers > .mode-switch { grid-column: 1/-1 }
+#tools[data-roomy=true] #layers > #result-tools { padding-top: 0; border-top: 0 }
+#tools[data-roomy=true] #geometry-form .panel-scroll { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); align-content: start; gap: 4px 12px }
+#tools[data-roomy=true] #geometry-form #geometry-info, #tools[data-roomy=true] #geometry-form #file-browse { grid-column: 1/-1 }
+@media (max-height: 430px) {
+  #tools[data-roomy=true] .spatial-scroll { overflow: visible }
+}

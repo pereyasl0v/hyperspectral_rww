@@ -933,8 +933,9 @@ function layoutTools() {
   const width = effectiveToolsWidth(), {min,max} = toolsLimits();
   workspace.style?.setProperty("--tools-width",width+"px");
   const actual = compactTools.matches ? Math.min(440,(window.innerWidth || 375)-12) : width;
-  panelColumns = actual >= 480 ? 6 : 3;
+  panelColumns = actual >= 390 ? 6 : 3;
   toolsPanel.setAttribute("data-wide",String(panelColumns === 6));
+  toolsPanel.setAttribute("data-roomy",String(actual >= 560));
   toolsPanel.setAttribute("data-density",density);
   byId("tools-density").setAttribute("aria-pressed",String(density === "compact"));
   byId("tools-density").textContent = density === "compact" ? "Компактно" : "Обычно";
