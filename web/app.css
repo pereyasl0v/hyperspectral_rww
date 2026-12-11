@@ -349,3 +349,93 @@ details.info { position: relative; flex-shrink: 0; margin: 0 }
   #spatial-form { display: block }
   .spatial-scroll { overflow: visible }
 }
+
+/* Единая изменяемая панель инструментов: навигация, рабочая область, действия. */
+#workspace { --tools-width: clamp(330px,36vw,460px); grid-template-columns: minmax(0,1fr) 8px var(--tools-width); gap: 4px }
+#workspace[data-tools-open=false] { grid-template-columns: minmax(0,1fr) }
+#tools-resize { cursor: col-resize; touch-action: none; display: grid; place-items: center; border-radius: 3px; min-height: 0 }
+#tools-resize span { width: 3px; height: 44px; border-radius: 4px; background: #98aab8 }
+#tools-resize:hover, #tools-resize:focus-visible, #workspace[data-resizing=true] #tools-resize { background: #c8d8e5 }
+#workspace[data-resizing=true] { cursor: col-resize; user-select: none }
+#workspace[data-tools-open=false] #tools-resize { display: none }
+#tools-toggle { display: inline-flex; align-items: center; white-space: nowrap; font-size: 12px; padding-inline: 8px }
+#tools-toggle[aria-expanded=true] { background: #e6edf3; border-color: #9ab0c0 }
+#tools { width: auto; min-width: 0; min-height: 0; overflow: hidden; --panel-pad: 10px; --control-height: 32px; --control-gap: 6px; --label-size: 12px }
+#tools[data-density=comfortable] { --panel-pad: 15px; --control-height: 40px; --control-gap: 10px; --label-size: 13px }
+.tools-header { display: flex; flex-direction: column; border: 0 }
+.tools-topbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 8px; border-bottom: 1px solid #d5dfe6; background: #f9fbfc }
+.tools-topbar strong { font-size: 12px; color: #344b5c; white-space: nowrap }
+.tools-layout-actions { display: flex; align-items: center; gap: 4px; min-width: 0 }
+.tools-layout-actions button { min-height: 26px; padding: 2px 6px; font-size: 11px; font-weight: 500; border-radius: 3px }
+.tools-layout-actions button[aria-pressed=true] { color: #244e73; background: #e3edf5; border-color: #a7bdcf }
+#tools-close { display: block; font-size: 18px; min-height: 26px; min-width: 26px; padding: 0 5px; line-height: 1; border: 1px solid #b7c2cb }
+.tools-header [role=tablist] { grid-template-columns: repeat(3,minmax(0,1fr)); flex: none; border-bottom: 1px solid #c8d3db }
+#tools[data-wide=true] .tools-header [role=tablist] { grid-template-columns: repeat(6,minmax(0,1fr)) }
+.tools-header [role=tab] { min-height: 30px; padding: 4px 2px; font-size: 12px; text-overflow: ellipsis; overflow: hidden }
+#tools[data-density=comfortable] .tools-header [role=tab] { min-height: 36px; font-size: 13px }
+#tools > .spatial-active { flex: none; margin: 0; border: 0; border-bottom: 1px solid #d5dfe6; border-left: 3px solid #8698a6; border-radius: 0; padding: 5px 9px; gap: 1px; background: #f5f8fa }
+#tools > .spatial-active[data-mode=coarse] { border-left-color: var(--accent); background: #edf4f9 }
+#tools > .spatial-active strong { font-size: 12px; line-height: 1.35 }
+#tools > .spatial-active #spatial-active-shape { font-size: 11px; line-height: 1.35 }
+#tools .panel { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; padding: var(--panel-pad); overflow: hidden }
+#tools .panel > .section-heading { flex: none; padding-bottom: 7px; margin-bottom: 7px; min-height: 25px; align-items: center }
+#tools .panel h2 { font-size: 15px; line-height: 1.25; margin: 0; padding: 0; border: 0 }
+#tools .panel-scroll, #tools .spatial-scroll { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; padding: 2px 3px 4px; margin-inline: -3px }
+#tools .panel-footer, #tools .spatial-footer { flex: none; border-top: 1px solid #d5dfe6; padding-top: 7px; margin-top: 6px; background: white; min-width: 0 }
+#tools .panel-footer:has(> button:disabled):not(:has(.analysis-actions)):not(:has(.mask-actions)) { border-top-color: #e6ecef }
+#tools .panel-footer .wide { margin-top: 0 }
+#tools .panel-footer .panel-jump { margin-top: 5px }
+#tools .panel-context { margin: 0 0 8px; padding: 5px 7px; border-left: 2px solid #aebfcb; background: #f5f8fa; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere }
+#tools .panel-context:empty { display: none }
+#tools .panel-jump { min-height: 26px; font-size: 11px; padding: 3px 6px; color: var(--accent); font-weight: 500; white-space: nowrap }
+#tools .panel-jump:disabled { color: #70818b }
+#tools .panel label { font-size: var(--label-size); margin: var(--control-gap) 0 3px; min-width: 0; overflow-wrap: anywhere }
+#tools .panel input:not([type=checkbox]):not([type=range]), #tools .panel select { min-height: var(--control-height); font-size: 13px; padding-block: 4px; margin-top: 3px; font-variant-numeric: tabular-nums }
+#tools .panel input:not([type=range]), #tools .panel select { max-width: 100% }
+#tools .panel select { text-overflow: ellipsis }
+#tools .panel button:not(.panel-jump), #tools .panel .link { min-height: var(--control-height); padding: 4px 7px; font-size: 12px; min-width: 0; overflow-wrap: anywhere }
+#tools .panel .pair { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px }
+#tools .control-section { margin-top: 8px }
+#tools .control-section + .control-section { padding-top: 8px }
+#tools .control-heading { margin-bottom: 5px }
+#tools .control-heading label, #tools .heading-with-info label { margin: 0 }
+#tools .panel .stepper input { margin: 0; min-height: var(--control-height) }
+#tools .stepper { grid-template-columns: 32px minmax(0,1fr) 32px }
+#tools .stepper button { font-size: 18px; padding: 0 }
+#tools .panel input[type=range] { height: 20px; margin-top: 5px }
+#tools #analysis-controls, #tools #contrast-tools { margin-top: 0 }
+#tools .analysis-actions, #tools .mask-actions { margin-top: 0; gap: 6px }
+#tools .analysis-actions .wide, #tools .analysis-panel .analysis-actions .accent { min-height: var(--control-height); font-size: 12px }
+#tools .analysis-actions #analyze { flex: 1.3 }
+#tools .mask-panel #mask-controls { display: block; min-height: 0 }
+#tools .mask-subpanes { padding-top: 4px; min-height: 0 }
+#tools .mask-subtabs, #tools .mask-comparison { margin-top: 6px }
+#tools .mask-operation { margin-top: 5px }
+#tools .mask-panel .compact-radius { width: auto; gap: 5px; font-size: 11px; flex-shrink: 0; align-items: center }
+#tools .mask-panel .compact-radius input { width: 48px; margin: 0; flex: none }
+#tools .mask-panel .check-label input { min-height: 0; width: 15px; margin: 0 }
+#tools .mask-panel .check-label { margin: 6px 0 3px }
+#tools #mask-status, #tools #analysis-status { margin-top: 5px; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere }
+#tools #mask-status:empty, #tools #analysis-status:empty { display: none }
+#tools #geometry-form { display: flex; flex-direction: column; flex: 1; min-height: 0 }
+#tools #geometry-info { margin-bottom: 6px }
+#tools #file-browse { margin: 0 0 7px }
+#tools #spatial-form { flex: 1; min-height: 0 }
+#tools .spatial-panel .spatial-unit input { margin: 0; font-size: 13px }
+#tools .spatial-panel .spatial-target { margin-top: 6px }
+#tools .spatial-preview { margin-top: 7px }
+#tools .spatial-compare th, #tools .spatial-compare td { padding-block: 3px; font-size: 11px }
+#tools .spatial-metrics { padding: 6px 8px; gap: 4px 8px }
+#tools .spatial-secondary { margin-top: 5px }
+#tools .spatial-footer .spatial-text-button { min-height: 24px; font-size: 11px }
+#tools #spatial-info { padding-bottom: 5px }
+@media (max-width: 800px) {
+  #workspace { grid-template-columns: minmax(0,1fr); gap: 0 }
+  #tools-resize, #tools-expand { display: none }
+  #tools { position: absolute; z-index: 10; inset: 6px 6px 6px auto; width: min(440px,calc(100% - 12px)); box-shadow: -3px 0 14px #16283633 }
+}
+@media (max-height: 430px) {
+  #tools .panel { display: block; overflow-y: auto; scrollbar-width: thin }
+  #tools .panel-scroll, #tools .spatial-scroll { overflow: visible; margin: 0; padding: 0 }
+  #tools #spatial-form, #tools #geometry-form { display: block }
+}

@@ -479,6 +479,25 @@ function syncSpatialControls() {
       " м². Площади в пикселях умножаются на эту величину, длины — на GSD. Проверьте фильтры для нового масштаба."
     : "Площади и длины заданы в пикселях активного куба.";
   syncPhysicalScale();
+  syncPanelContext();
+}
+function syncPanelContext() {
+  const ready = !!active?.visible;
+  const raw = selectedLayer === "channel" || selectedLayer === "rgb";
+  const methods = Object.keys(active?.analyses || {});
+  const output = active?.analyses?.[byId("mask-method").value];
+  byId("view-to-contrast").disabled = !ready || !raw;
+  byId("contrast-reset").disabled = !ready || !raw;
+  byId("analysis-to-mask").disabled = !methods.length || !!(active?.analyzing || active?.filtering || active?.spatialPending);
+  byId("contrast-context").textContent = !ready ? "Откройте изображение."
+    : !raw ? "Контраст карты или маски фиксирован. Выберите канал или RGB во вкладке «Вид»."
+    : selectedLayer === "rgb" ? "RGB · процентили применяются отдельно к каждой компоненте."
+    : "Спектральный канал · настройки меняют только отображение.";
+  byId("analysis-context").textContent = !ready ? "Откройте RWW-файл для анализа."
+    : methods.length ? "Готовых карт: " + methods.length + ". Порог и фильтры настраиваются без повторного анализа."
+    : "Выберите метод и рассчитайте карту активного куба.";
+  byId("mask-context").textContent = !output ? "Сначала рассчитайте карту во вкладке «Анализ»."
+    : "Порог и фильтры применяются к готовой карте, без повторного спектрального расчёта.";
 }
 function syncPhysicalScale() {
   const g = active?.spatial?.target_gsd_m, f = formatSpatial;
@@ -740,7 +759,7 @@ async function analyze() {
     }
   }
 }
-byId("browse").onclick = byId("panel-browse").onclick = () => source.click();
+byId("browse").onclick = byId("panel-browse").onclick = byId("file-browse").onclick = () => source.click();
 source.onchange = () => {
   const file = source.files[0];
   if (file) selectFile(file);
@@ -818,6 +837,15 @@ for (const id of ["closing-enabled", "geometry-enabled", "closing-radius", "filt
   };
 }
 byId("stretch").onchange = render;
+byId("contrast-reset").onclick = () => {
+  if (!active?.visible || !["channel","rgb"].includes(selectedLayer)) return;
+  byId("stretch").value = "auto";
+  byId("lower").value = 1;
+  byId("upper").value = 98;
+  byId("black").value = 0;
+  byId("white").value = active.originalMeta.packed12 ? 4095 : 255;
+  render();
+};
 byId("band-prev").onclick = () => changeBand(byId("band").valueAsNumber - 1);
 byId("band-next").onclick = () => changeBand(byId("band").valueAsNumber + 1);
 for (const name of ["black", "white", "lower", "upper"]) byId(name).onchange = render;
@@ -881,6 +909,91 @@ document.addEventListener("click", event => {
 
 const toolsTabs = [...document.querySelectorAll('[role="tab"]')];
 const compactTools = window.matchMedia("(max-width: 800px)");
+const workspace = byId("workspace"), toolsPanel = byId("tools"), splitter = byId("tools-resize");
+const layoutStorage = "rww.tools.layout.v1";
+let preferredWidth = null, density = "compact", returnWidth = null, panelColumns = 3, drag = null;
+try {
+  const saved = JSON.parse(localStorage.getItem(layoutStorage) || "{}");
+  if (Number.isFinite(saved.width) && saved.width >= 300 && saved.width <= 720) preferredWidth = saved.width;
+  if (saved.density === "comfortable") density = "comfortable";
+} catch { /* Хранилище может быть отключено; настройки работают в рамках страницы. */ }
+function saveToolsLayout() {
+  try { localStorage.setItem(layoutStorage, JSON.stringify({width:preferredWidth,density})); } catch {}
+}
+function toolsLimits() {
+  const screen = window.innerWidth || 1200;
+  return {min:300,max:Math.max(300,Math.min(720,screen-340)),
+    normal:Math.round(Math.max(330,Math.min(460,screen*0.36)))};
+}
+function effectiveToolsWidth() {
+  const {min,max,normal} = toolsLimits();
+  return Math.round(Math.max(min,Math.min(max,preferredWidth ?? normal)));
+}
+function layoutTools() {
+  const width = effectiveToolsWidth(), {min,max} = toolsLimits();
+  workspace.style?.setProperty("--tools-width",width+"px");
+  const actual = compactTools.matches ? Math.min(440,(window.innerWidth || 375)-12) : width;
+  panelColumns = actual >= 480 ? 6 : 3;
+  toolsPanel.setAttribute("data-wide",String(panelColumns === 6));
+  toolsPanel.setAttribute("data-density",density);
+  byId("tools-density").setAttribute("aria-pressed",String(density === "compact"));
+  byId("tools-density").textContent = density === "compact" ? "Компактно" : "Обычно";
+  byId("tools-expand").setAttribute("aria-pressed",String(width === max));
+  byId("tools-expand").textContent = width === max ? "Уже" : "Шире";
+  splitter.setAttribute("aria-valuemin",String(min));
+  splitter.setAttribute("aria-valuemax",String(max));
+  splitter.setAttribute("aria-valuenow",String(width));
+  splitter.setAttribute("aria-valuetext",width+" пикселей");
+}
+function setToolsWidth(width, save=true) {
+  const {min,max} = toolsLimits();
+  preferredWidth = width == null ? null : Math.round(Math.max(min,Math.min(max,width)));
+  layoutTools();
+  if (save) saveToolsLayout();
+}
+byId("tools-density").onclick = () => {
+  density = density === "compact" ? "comfortable" : "compact";
+  layoutTools();
+  saveToolsLayout();
+};
+byId("tools-expand").onclick = () => {
+  if (compactTools.matches) return;
+  const {max,normal} = toolsLimits();
+  if (effectiveToolsWidth() === max) {
+    setToolsWidth(returnWidth == null ? normal : returnWidth);
+    returnWidth = null;
+  } else {
+    returnWidth = effectiveToolsWidth();
+    setToolsWidth(max);
+  }
+};
+splitter.onpointerdown = event => {
+  if (compactTools.matches || event.button !== 0) return;
+  event.preventDefault();
+  drag = {id:event.pointerId,x:event.clientX,width:effectiveToolsWidth()};
+  splitter.setPointerCapture(event.pointerId);
+  workspace.setAttribute("data-resizing","true");
+};
+splitter.onpointermove = event => {
+  if (drag?.id !== event.pointerId) return;
+  setToolsWidth(drag.width + drag.x - event.clientX,false);
+};
+function finishResize(event) {
+  if (drag?.id !== event.pointerId) return;
+  drag = null;
+  workspace.setAttribute("data-resizing","false");
+  saveToolsLayout();
+}
+splitter.onpointerup = splitter.onpointercancel = splitter.onlostpointercapture = finishResize;
+splitter.ondblclick = () => { returnWidth = null; setToolsWidth(null); };
+splitter.onkeydown = event => {
+  const {min,max} = toolsLimits(), step = event.shiftKey ? 60 : 20;
+  const width = effectiveToolsWidth();
+  const next = {ArrowLeft:width+step,ArrowRight:width-step,Home:min,End:max}[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  setToolsWidth(next);
+};
 function selectToolsTab(panelId) {
   for (const info of document.querySelectorAll("details.info[open]")) info.open = false;
   for (const tab of toolsTabs) {
@@ -891,8 +1004,12 @@ function selectToolsTab(panelId) {
   }
 }
 function showTools(open) {
-  byId("tools").hidden = compactTools.matches && !open;
-  byId("tools-toggle").setAttribute("aria-expanded", String(!byId("tools").hidden));
+  toolsPanel.hidden = !open;
+  splitter.hidden = !open || compactTools.matches;
+  workspace.setAttribute("data-tools-open",String(open));
+  byId("tools-toggle").setAttribute("aria-expanded",String(open));
+  byId("tools-toggle").setAttribute("aria-label",open ? "Скрыть панель параметров" : "Показать панель параметров");
+  if (!open) for (const info of document.querySelectorAll("details.info[open]")) info.open = false;
 }
 for (const tab of toolsTabs) {
   tab.onclick = () => selectToolsTab(tab.getAttribute("aria-controls"));
@@ -901,8 +1018,8 @@ for (const tab of toolsTabs) {
     let next;
     if (event.key === "ArrowRight") next = (current + 1) % toolsTabs.length;
     else if (event.key === "ArrowLeft") next = (current - 1 + toolsTabs.length) % toolsTabs.length;
-    else if (event.key === "ArrowDown" && current + 3 < toolsTabs.length) next = current + 3;
-    else if (event.key === "ArrowUp" && current >= 3) next = current - 3;
+    else if (event.key === "ArrowDown" && current + panelColumns < toolsTabs.length) next = current + panelColumns;
+    else if (event.key === "ArrowUp" && current >= panelColumns) next = current - panelColumns;
     else if (event.key === "Home") next = 0;
     else if (event.key === "End") next = toolsTabs.length - 1;
     else return;
@@ -911,16 +1028,31 @@ for (const tab of toolsTabs) {
     toolsTabs[next].focus({ preventScroll: true });
   };
 }
-byId("tools-toggle").onclick = () => showTools(byId("tools").hidden);
+for (const button of document.querySelectorAll("[data-tools-target]")) {
+  button.onclick = () => {
+    const target = button.getAttribute("data-tools-target");
+    showTools(true);
+    selectToolsTab(target);
+    toolsTabs.find(tab => tab.getAttribute("aria-controls") === target)?.focus({preventScroll:true});
+  };
+}
+byId("tools-toggle").onclick = () => showTools(toolsPanel.hidden);
 byId("tools-close").onclick = () => {
   showTools(false);
   byId("tools-toggle").focus({ preventScroll: true });
 };
 document.addEventListener("keydown", event => {
-  if (event.key === "Escape" && compactTools.matches && !byId("tools").hidden) {
+  if (event.ctrlKey && event.altKey && event.code === "KeyP") {
+    event.preventDefault();
+    showTools(toolsPanel.hidden);
+    return;
+  }
+  if (event.key === "Escape" && compactTools.matches && !toolsPanel.hidden && !event.defaultPrevented) {
     showTools(false);
     byId("tools-toggle").focus({ preventScroll: true });
   }
 });
-compactTools.addEventListener("change", () => showTools(false));
-showTools(false);
+window.addEventListener("resize",layoutTools);
+compactTools.addEventListener("change", () => { layoutTools(); showTools(!compactTools.matches); });
+layoutTools();
+showTools(!compactTools.matches);

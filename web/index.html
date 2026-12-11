@@ -11,11 +11,11 @@
   <div class="file-actions"><button type="button" class="accent" id="browse">Открыть файл</button></div>
   <input type="file" id="source" accept=".rww" hidden>
 </header>
-<main>
+<main id="workspace" data-tools-open="true">
   <section class="workbench" aria-labelledby="file-title">
     <div class="work-head"><div class="file-heading"><div class="heading-with-info"><h1 id="file-title">Просмотр изображения</h1><details class="info"><summary aria-label="Справка по просмотру" title="Справка по просмотру">i</summary><div class="info-body"><p id="file-info"></p><p>Щелчок — сигнатура пикселя. Перетаскивание — перемещение. Колесо и щипок — масштаб.</p><p>Стрелки — перемещение; + / − — масштаб; 1 — 1:1; 0 — целиком; W — по ширине. Enter — пиксель в центре.</p></div></details></div></div>
 
-      <button type="button" id="tools-toggle" aria-controls="tools" aria-expanded="false">Параметры</button>
+      <button type="button" id="tools-toggle" aria-controls="tools" aria-expanded="true" title="Показать или скрыть боковую панель (Ctrl+Alt+P)">Параметры</button>
       <button type="button" id="save-png" disabled title="Сохранить текущий слой целиком"><span class="save-label">Сохранить слой </span>PNG</button></div>
     <p id="status" role="status" aria-live="polite"></p>
     <div id="frame">
@@ -53,17 +53,29 @@
     </div>
 
   </section>
-  <aside id="tools" aria-label="Инструменты">
-    <div class="tools-header"><div role="tablist" aria-label="Параметры">
+  <div id="tools-resize" role="separator" aria-label="Ширина панели инструментов" aria-orientation="vertical" aria-controls="tools" tabindex="0" aria-valuemin="300" aria-valuemax="720" aria-valuenow="360" title="Перетащите для изменения ширины; двойной щелчок — исходная ширина; стрелки — с клавиатуры"><span aria-hidden="true"></span></div>
+  <aside id="tools" aria-label="Инструменты" data-density="compact">
+    <div class="tools-header">
+      <div class="tools-topbar"><strong>Инструменты</strong><div class="tools-layout-actions">
+        <button type="button" id="tools-density" aria-pressed="true" title="Переключить компактный и обычный режим">Компактно</button>
+        <button type="button" id="tools-expand" aria-pressed="false" title="Расширить панель">Шире</button>
+        <button type="button" id="tools-close" aria-label="Скрыть панель" title="Скрыть панель">×</button>
+      </div></div>
+      <div role="tablist" aria-label="Параметры">
       <button type="button" role="tab" id="tab-view" aria-controls="image-settings" aria-selected="true">Вид</button>
       <button type="button" role="tab" id="tab-contrast" aria-controls="contrast-settings" aria-selected="false" tabindex="-1">Контраст</button>
       <button type="button" role="tab" id="tab-analysis" aria-controls="analysis-settings" aria-selected="false" tabindex="-1">Анализ</button>
       <button type="button" role="tab" id="tab-mask" aria-controls="mask-settings" aria-selected="false" tabindex="-1">Маска</button>
       <button type="button" role="tab" id="tab-spatial" aria-controls="spatial-settings" aria-selected="false" tabindex="-1" title="Пространственное укрупнение">GSD</button>
       <button type="button" role="tab" id="tab-file" aria-controls="geometry" aria-selected="false" tabindex="-1">Файл</button>
-    </div><button type="button" id="tools-close" aria-label="Закрыть параметры" title="Закрыть параметры">×</button></div>
+    </div></div>
+      <div class="spatial-active" id="spatial-active" data-mode="original">
+        <strong id="spatial-active-mode">Файл не открыт</strong>
+        <span id="spatial-active-shape">—</span>
+      </div>
     <section class="panel image-panel" id="image-settings" role="tabpanel" aria-labelledby="tab-view">
-      <h2>Изображение</h2>
+      <div class="section-heading"><h2>Изображение</h2><button class="panel-jump" type="button" id="view-to-contrast" disabled data-tools-target="contrast-settings">Контраст →</button></div>
+      <div class="panel-scroll">
       <div id="image-empty">
         <button type="button" class="wide" id="panel-browse">Открыть файл</button></div>
       <fieldset id="layers" hidden disabled>
@@ -90,9 +102,13 @@
             <optgroup label="Спектральный угол SAM"><option id="result-sam-score" value="sam_distance" disabled>SAM · угол, рад</option><option id="result-sam-mask" value="sam_mask" disabled>Маска отличий · SAM</option><option id="result-sam-filtered" value="sam_filtered" disabled>После фильтрации · SAM</option></optgroup></select>
         </div>
       </fieldset>
+      </div>
     </section>
     <section class="panel" id="contrast-settings" role="tabpanel" aria-labelledby="tab-contrast" hidden>
-      <h2>Контраст изображения</h2><fieldset id="contrast-controls" disabled>
+      <div class="section-heading"><h2>Контраст</h2><button class="panel-jump" type="button" data-tools-target="image-settings">К виду →</button></div>
+      <div class="panel-scroll">
+      <p class="panel-context note" id="contrast-context">Откройте изображение.</p>
+      <fieldset id="contrast-controls" disabled>
         <div id="contrast-tools" class="control-section">
           <div class="heading-with-info"><label for="stretch">Контраст</label>
             <details class="info"><summary aria-label="Справка по контрасту" title="Справка по контрасту">i</summary><div class="info-body"><p>Процентили определяют границы отображаемого диапазона. Для RGB контраст настраивается отдельно для каждой компоненты.</p><p>В ручном диапазоне минимум соответствует чёрному, максимум — белому. Исходные значения отсчётов сохраняются.</p></div></details>
@@ -108,11 +124,15 @@
           </div>
         </div>
       </fieldset>
+      </div>
+      <div class="panel-footer"><button id="contrast-reset" class="wide" type="button" disabled>Сбросить контраст</button></div>
     </section>
     <section class="panel analysis-panel" id="analysis-settings" role="tabpanel" aria-labelledby="tab-analysis" hidden>
       <div class="section-heading"><h2>Анализ</h2>
         <details class="info"><summary aria-label="Справка по анализу" title="Справка по анализу">i</summary><div class="info-body"><p id="method-note">Махаланобис оценивает отклонение от фона всего снимка по исходным отсчётам.</p><p>Кнопка рассчитывает карту значений. Порог и пространственные фильтры настраиваются затем во вкладке «Маска».</p></div></details>
       </div>
+      <div class="panel-scroll">
+      <p class="panel-context note" id="analysis-context">Откройте RWW-файл для анализа.</p>
       <fieldset id="analysis-controls" disabled>
         <label for="analysis-method">Метод</label>
         <select id="analysis-method"><option value="global_rx">Махаланобис</option><option value="local_rx">Локальный RX</option><option value="sam">Спектральный угол SAM</option></select>
@@ -129,13 +149,13 @@
         <div id="rx-controls" hidden><label for="rx-components">Спектральные признаки</label>
           <select id="rx-components"><option value="8">PCA · 8 компонент</option><option value="16">PCA · 16 компонент</option><option value="0">Все каналы</option></select></div>
       </fieldset>
-      <div class="analysis-actions"><button class="accent wide" id="analyze" disabled>Рассчитать</button>
+      </div>
+      <div class="panel-footer"><div class="analysis-actions"><button class="accent wide" id="analyze" disabled>Рассчитать</button>
       <a id="download" class="wide link" hidden aria-label="Скачать результаты ZIP" title="Скачать результаты ZIP">Скачать ZIP</a>
       </div>
       <p class="note" role="status" id="analysis-status"></p>
-
-
-
+      <button class="wide panel-jump" type="button" id="analysis-to-mask" data-tools-target="mask-settings" disabled>К настройке маски →</button>
+      </div>
     </section>
     <section class="panel mask-panel" id="mask-settings" role="tabpanel" aria-labelledby="tab-mask" hidden>
       <div class="section-heading"><h2>Маска отклонений</h2>
@@ -146,6 +166,8 @@
           <p id="spatial-mask-note">Площади и длины заданы в пикселях активного куба.</p><p>Пустые верхние границы отключают ограничения. При 8-связности учитываются соседи по диагонали. Сброс фильтров сохраняет порог.</p></div>
         </div></details>
       </div>
+      <div class="panel-scroll">
+      <p class="panel-context note" id="mask-context">Сначала рассчитайте карту значений.</p>
       <fieldset id="mask-controls" disabled>
         <label for="mask-method">Результат</label>
         <select id="mask-method"><option id="mask-option-global" value="global_rx" disabled>Махаланобис</option><option id="mask-option-local" value="local_rx" disabled>Локальный RX</option><option id="mask-option-sam" value="sam" disabled>SAM</option></select>
@@ -171,21 +193,18 @@
         </fieldset>
         </div></div>
       </fieldset>
-      <div class="mask-actions"><button id="apply-mask" type="button" class="accent" disabled>Обновить маску</button><button id="reset-mask" type="button" disabled>Сброс фильтров</button></div>
+      </div>
+      <div class="panel-footer"><div class="mask-actions"><button id="apply-mask" type="button" class="accent" disabled>Обновить маску</button><button id="reset-mask" type="button" disabled>Сброс фильтров</button></div>
       <div class="mode-switch mask-comparison" role="group" aria-label="Сравнение масок"><button id="show-raw-mask" type="button" disabled aria-pressed="false">По порогу</button><button id="show-filtered-mask" type="button" disabled aria-pressed="false">После фильтров</button></div>
       <p class="note" id="mask-status" role="status" aria-live="polite"></p>
+      </div>
     </section>
     <section class="panel spatial-panel" id="spatial-settings" role="tabpanel" aria-labelledby="tab-spatial" hidden>
-      <div class="section-heading"><div><h2>Пространственное разрешение</h2><p class="spatial-subtitle">Сравнение с аппаратурой спутника</p></div>
+      <div class="section-heading"><h2>Пространственное разрешение</h2>
         <details class="info"><summary aria-label="Модель GSD" title="Модель GSD">i</summary><div class="info-body">
           <p>Предварительная модель: надир, плоская поверхность. Фокусное расстояние 16,58 мм. GSD X = 0,38 × H / 1000; GSD Y = V / ν. Принято, что 0,38 м при 1000 м — поперечный GSD; требуется сверка с паспортом аппаратуры.</p>
           <p>Усреднение по площади перекрытия выполняется до спектрального анализа. Неполные пиксели справа и снизу отбрасываются. PSF/MTF, спектральная чувствительность, калибровка и шум не моделируются.</p>
         </div></details>
-      </div>
-      <div class="spatial-active" id="spatial-active" data-mode="original">
-        <span class="spatial-kicker">Активный куб</span>
-        <strong id="spatial-active-mode">Файл не открыт</strong>
-        <span id="spatial-active-shape">—</span>
       </div>
       <form id="spatial-form" novalidate>
         <div class="spatial-scroll">
@@ -238,11 +257,14 @@
       </form>
     </section>
     <section class="panel" id="geometry" role="tabpanel" aria-labelledby="tab-file" hidden><div class="section-heading"><h2>Параметры файла</h2>
-      <details class="info"><summary aria-label="Сведения о файле" title="Сведения о файле">i</summary><div class="info-body"><p id="geometry-info">Файл не открыт.</p></div></details></div>
-      <form id="geometry-form"><label>Профиль<select name="geometry" id="preset"><option value="auto">Из заголовка RWW</option><option value="1392,128">1392 × 128</option><option value="696,64">696 × 64</option><option value="custom">Свои размеры</option></select></label>
+      <details class="info"><summary aria-label="Сведения о файле" title="Сведения о файле">i</summary><div class="info-body"><p>Используйте распознаваемый заголовок RWW или укажите геометрию исходного файла вручную. Применение нового профиля заново открывает файл и сбрасывает рассчитанные карты.</p></div></details></div>
+      <form id="geometry-form"><div class="panel-scroll">
+        <p id="geometry-info" class="panel-context note">Файл не открыт.</p>
+        <button type="button" class="wide" id="file-browse">Открыть другой файл</button>
+        <label>Профиль<select name="geometry" id="preset"><option value="auto">Из заголовка RWW</option><option value="1392,128">1392 × 128</option><option value="696,64">696 × 64</option><option value="custom">Свои размеры</option></select></label>
         <fieldset id="manual" hidden disabled><div class="pair"><label>Ширина X<input id="x" name="x" type="number" min="1" max="16384" value="1392" required></label><label>Каналы K<input id="k" name="k" type="number" min="2" max="512" value="128" required></label></div>
         <label>Заголовок, байт<input name="header" type="number" min="0" value="1024" required></label></fieldset>
-        <button class="wide" type="submit" id="reopen" disabled>Применить к файлу</button>
+        </div><div class="panel-footer"><button class="wide" type="submit" id="reopen" disabled>Применить к файлу</button></div>
       </form>
     </section>
   </aside>

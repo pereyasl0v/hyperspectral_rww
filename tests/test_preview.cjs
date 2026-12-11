@@ -152,7 +152,7 @@ test("pixel spectrum updates and expansion do not redraw or reset the image", as
     if (!elements.has(id)) elements.set(id, element());
     return elements.get(id);
   };
-  const panels = ["image-settings","contrast-settings","analysis-settings","mask-settings","geometry"];
+  const panels = ["image-settings","contrast-settings","analysis-settings","mask-settings","spatial-settings","geometry"];
   const tabs = panels.map((panel, i) => {
     const tab = element();
     tab.attrs["aria-controls"] = panel;
