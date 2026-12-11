@@ -8,10 +8,14 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
 
-from playwright.sync_api import sync_playwright, expect
+try:
+    from playwright.sync_api import sync_playwright, expect
+except ImportError:
+    sync_playwright = None
 from web_app import Handler
 
 
+@unittest.skipIf(sync_playwright is None, "Для браузерной проверки установите Playwright")
 class SpatialBrowserTests(unittest.TestCase):
     def test_responsive_gsd_workflow(self):
         with TemporaryDirectory() as temp:
@@ -21,7 +25,6 @@ class SpatialBrowserTests(unittest.TestCase):
             try:
                 with sync_playwright() as playwright:
                     browser = playwright.chromium.launch()
-                    self.addCleanup(browser.close)
                     for width, height in ((375, 812), (1024, 650), (1440, 900)):
                         with self.subTest(width=width, height=height):
                             page = browser.new_page(viewport={"width": width, "height": height})
@@ -57,6 +60,7 @@ class SpatialBrowserTests(unittest.TestCase):
                             expect(page.locator("#spatial-preview-state")).to_have_text("Применено")
                             expect(page.locator("#spatial-reset")).to_be_enabled()
                             expect(page.locator("#spatial-apply")).to_be_disabled()
+                            expect(page.locator("#save-png")).to_be_enabled()
                             self.assertEqual(page.locator("#raster").evaluate("(canvas) => [canvas.width,canvas.height]"), [4,3])
                             page.locator("#spatial_gsd").fill("0.1")
                             expect(page.locator("#spatial-preview-state")).to_have_text("Ошибка")
@@ -72,6 +76,7 @@ class SpatialBrowserTests(unittest.TestCase):
                             page.locator("#spatial-reset").click()
                             expect(page.locator("#spatial-active-mode")).to_have_text("Исходный RWW")
                             expect(page.locator("#spatial-apply")).to_be_enabled()
+                            expect(page.locator("#save-png")).to_be_enabled()
                             self.assertEqual(page.locator("#raster").evaluate("(canvas) => [canvas.width,canvas.height]"), [8,6])
                             self.assertEqual(errors, [])
                             page.close()
