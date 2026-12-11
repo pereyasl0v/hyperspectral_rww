@@ -357,3 +357,22 @@ class WebAnalysisTests(unittest.TestCase):
                          "&method=sam&reference=pixel&pixel_x=4&pixel_y=0", raw)
         self.assertEqual(invalid.exception.code, 400)
         self.assertIn("границами", json.load(invalid.exception)["error"])
+
+    def test_spatial_plan_without_file_matches_resampling_and_validates_geometry(self):
+        from spatial_resampling import spatial_plan
+
+        query = "x=696&y=4971&k=64&spatial_h=2000&spatial_v=30&spatial_nu=25&spatial_gsd=10"
+        with patch("web_app.load_rww_cube", side_effect=AssertionError("Не нужен RWW")), \
+                patch("web_app.analyze_rww", side_effect=AssertionError("Не нужен анализ")):
+            plan = json.loads(self.request("/spatial-plan?" + query))
+        self.assertEqual(plan, spatial_plan((4971, 696, 64), 2000, 30, 25, 10))
+        self.assertEqual(plan["result_shape_yxk"], [596, 52, 64])
+        self.assertAlmostEqual(plan["cropped_m"]["x"], 8.96)
+        self.assertAlmostEqual(plan["cropped_m"]["y"], 5.2)
+        for invalid in ("", query.replace("y=4971", "y=0"),
+                        query.replace("k=64", "k=513"),
+                        query.replace("spatial_gsd=10", "spatial_gsd=0.1"),
+                        query.replace("spatial_gsd=10", "spatial_gsd=nan")):
+            with self.subTest(query=invalid), self.assertRaises(HTTPError) as error:
+                self.request("/spatial-plan?" + invalid)
+            self.assertEqual(error.exception.code, 400)

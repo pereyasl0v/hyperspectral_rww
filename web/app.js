@@ -14,6 +14,7 @@ let active, generation = 0, selection;
 let layerRequest = 0, overlayRequest = 0, spectrumRequest = 0, timer;
 let pixelSpectrum = null;
 const spatialFields = ["spatial_h", "spatial_v", "spatial_nu", "spatial_gsd"];
+let spatialTimer, spatialRevision = 0, spatialEdited = false;
 function selectPixel(x, y) {
   if (!active?.visible || !active.worker) return;
   const id = ++spectrumRequest;
@@ -90,6 +91,8 @@ async function requestJson(url, options) {
 
 function reset() {
   clearTimeout(timer);
+  clearTimeout(spatialTimer);
+  spatialRevision++;
   active?.worker?.terminate();
   active?.controller.abort();
   active = null;
@@ -109,7 +112,7 @@ function reset() {
   byId("analysis-controls").disabled = true;
   byId("contrast-controls").disabled = true;
   byId("geometry-info").textContent = "Файл не открыт.";
-  byId("spatial-info").textContent = "Файл не открыт.";
+  updateSpatialInfo();
   byId("spatial-status").textContent = "";
   byId("spatial-status").classList.remove("error");
   byId("analyze").textContent = "Рассчитать";
@@ -420,6 +423,7 @@ async function openFile(file, title, version) {
     if (version !== generation) return;
     active = { file, meta, originalMeta: meta, params, analyses: {}, controller: new AbortController(), analyzing: false, visible: false };
     updateSpatialInfo();
+    if (spatialEdited) refreshSpatialDraft();
     syncResults();
     byId("file-info").textContent = (meta.bits_per_sample + " бит на отсчёт") + " · " +
       meta.x + " × " + meta.y + " пикс. · Каналов: " + meta.k + " · " +
@@ -446,45 +450,144 @@ async function openFile(file, title, version) {
   }
 }
 function formatSpatial(number) {
-  return Number(number).toLocaleString("ru-RU", {maximumSignificantDigits: 7});
+  return Number.isFinite(number) ? number.toLocaleString("ru-RU", {maximumSignificantDigits: 7}) : "—";
+}
+function draftValues() {
+  return spatialFields.map(id => byId(id).valueAsNumber);
+}
+function draftKey(values) {
+  return values.every(v => Number.isFinite(v) && v > 0) ? values.join("|") : null;
+}
+function appliedKey(current) {
+  return current?.spatial ? spatialFields.map(id => Number(current.params.get(id))).join("|") : null;
 }
 function syncSpatialControls() {
   const busy = active?.analyzing || active?.filtering || active?.spatialPending;
-  byId("spatial-apply").disabled = !active?.visible || !!busy;
+  const key = draftKey(draftValues());
+  const ready = !!active?.draft?.plan && active.draft.key === key;
+  const same = !!active?.spatial && key === appliedKey(active);
+  byId("spatial-inputs").disabled = !active || !!busy;
+  byId("spatial-apply").disabled = !active?.visible || !!busy || !ready || same;
+  byId("spatial-apply").textContent = active?.spatialPending ? "Усреднение…" : same ? "Применено" : "Укрупнить";
+  byId("spatial-apply").setAttribute("aria-busy", String(!!active?.spatialPending));
   byId("spatial-reset").disabled = !active?.spatial || !!busy;
   byId("spatial-download").disabled = !active?.spatial || !!busy;
+  byId("spatial-to-analysis").disabled = !active?.visible || !!busy;
+  byId("spatial-undo-draft").hidden = !active?.spatial || same || !!busy;
   byId("spatial-mask-note").textContent = active?.spatial
     ? "Площадь пикселя: " + formatSpatial(active.spatial.pixel_area_m2) +
       " м². Площади в пикселях умножаются на эту величину, длины — на GSD. Проверьте фильтры для нового масштаба."
     : "Площади и длины заданы в пикселях активного куба.";
+  syncPhysicalScale();
+}
+function syncPhysicalScale() {
+  const g = active?.spatial?.target_gsd_m, f = formatSpatial;
+  const windowNote = byId("spatial-window-scale"), areaNote = byId("spatial-area-scale");
+  windowNote.hidden = areaNote.hidden = !g;
+  if (!g) return;
+  const inner = byId("inner-window").valueAsNumber, outer = byId("outer-window").valueAsNumber;
+  windowNote.textContent = "Фон: " + f(outer*g) + " × " + f(outer*g) + " м; исключение: " + f(inner*g) + " × " + f(inner*g) + " м.";
+  const min = byId("filter-min-area").valueAsNumber, max = byId("filter-max-area").valueAsNumber;
+  areaNote.textContent = "Площадь: от " + f(min*g*g) + " м²" + (max > 0 ? " до " + f(max*g*g) + " м²" : " (без верхней границы)") + ".";
 }
 function updateSpatialInfo() {
-  if (!active) return;
-  const meta = active.originalMeta;
-  const shape = values => values.join(" × ");
-  const info = byId("spatial-info"), plan = active.spatial;
-  if (!plan) {
-    info.textContent = "Исходный куб [Y, X, K]: " + shape([meta.y, meta.x, meta.k]) +
-      "\nИсходный режим · GSD не задан.";
-    return;
+  const meta = active?.originalMeta, applied = active?.spatial, draft = active?.draft, plan = draft?.plan;
+  const f = formatSpatial, shape = values => values.map(f).join(" × ");
+  const put = (id, value) => { byId("spatial-" + id).textContent = value; };
+  byId("spatial-active").setAttribute("data-mode", applied ? "coarse" : "original");
+  put("active-mode", applied ? "Укрупнённый · " + f(applied.target_gsd_m) + " м/пикс." : meta ? "Исходный RWW" : "Файл не открыт");
+  put("active-shape", meta ? "Y × X × K: " + shape(applied?.result_shape_yxk || [meta.y,meta.x,meta.k]) + (applied ? " · float32" : " · RAW" + meta.bits_per_sample) : "—");
+  const values = draftValues(), valid = v => Number.isFinite(v) && v > 0;
+  const gx = meta && valid(values[0]) ? 0.38 * (values[0]/1000) : NaN;
+  const gy = meta && valid(values[1]) && valid(values[2]) ? values[1]/values[2] : NaN;
+  put("source-x", "X " + f(gx) + " м");
+  put("source-y", "Y " + f(gy) + " м");
+  const lower = Math.max(gx,gy), upper = meta ? Math.min(meta.x*gx,meta.y*gy) : NaN;
+  put("limits", Number.isFinite(lower) && Number.isFinite(upper)
+    ? lower <= upper ? "Допустимый GSD: " + f(lower) + "–" + f(upper) + " м."
+      : "Для этой геометрии нет допустимого целевого GSD."
+    : "Введите параметры съёмки для оценки диапазона.");
+  const [ny,nx,nk] = plan?.result_shape_yxk || [];
+  const count = meta ? meta.x*meta.y : NaN, ncount = ny*nx;
+  for (const [id,value] of Object.entries({gx,gy,tx:plan?.target_gsd_m,ty:plan?.target_gsd_m,
+    x:meta?.x,y:meta?.y,k:meta?.k,nx,ny,nk,count,ncount,area:gx*gy,narea:plan?.pixel_area_m2}))
+    put("compare-"+id,f(value));
+  byId("spatial-metrics").hidden = !plan;
+  put("factors",plan ? f(plan.factors.x) + "× / " + f(plan.factors.y) + "×" : "—");
+  put("reduction",plan ? f(count/ncount) + "×" : "—");
+  put("memory",plan ? f(ncount*nk*4/1024**2) + " МиБ" : "—");
+  put("retained",plan ? f(plan.retained_fraction*100) + "%" : "—");
+  byId("spatial-coverage").value = plan?.retained_fraction ?? 0;
+  put("crop",plan ? "Обрезано справа / снизу: " + f(plan.cropped_m.x) + " / " + f(plan.cropped_m.y) + " м." : "");
+  const same = !!applied && draftKey(values) === appliedKey(active);
+  const state = draft?.error ? "error" : draft?.pending ? "pending" : plan ? (same ? "applied" : "draft") : "empty";
+  put("preview-state", {error:"Ошибка",pending:"Расчёт…",applied:"Применено",draft:"Предварительно",empty:"Нет расчёта"}[state]);
+  byId("spatial-preview-state").setAttribute("data-state",state);
+  const info = byId("spatial-info");
+  info.classList.toggle("error", !!draft?.error);
+  info.textContent = !meta ? "Откройте RWW-файл." : draft?.error || (draft?.pending ? "Проверка геометрии без загрузки снимка." :
+    !plan ? "Заполните все четыре поля положительными числами." :
+    same ? "Просмотр и анализ используют эту сетку." :
+    ncount < 2 ? "Останется один пиксель: RX и локальный фон недоступны." :
+    "Предварительная оценка. Активный куб не изменён.");
+  for (const [i,id] of spatialFields.entries()) {
+    const field = byId(id);
+    const invalid = spatialEdited && field.value !== "" && !valid(values[i]);
+    field.setAttribute("aria-invalid", String(invalid || (id === "spatial_gsd" && !!draft?.error)));
   }
-  const f = formatSpatial;
-  info.textContent = "Исходный [Y, X, K]: " + shape(plan.source_shape_yxk) +
-    "\nGSD X / Y: " + f(plan.source_gsd_m.x) + " / " + f(plan.source_gsd_m.y) + " м" +
-    "\nКоэффициенты X / Y: " + f(plan.factors.x) + " / " + f(plan.factors.y) +
-    "\nРезультат [Y, X, K]: " + shape(plan.result_shape_yxk) +
-    "\nGSD X / Y: " + f(plan.result_gsd_m.x) + " / " + f(plan.result_gsd_m.y) + " м" +
-    "\nОбрезано справа / снизу: " + f(plan.cropped_m.x) + " / " + f(plan.cropped_m.y) + " м" +
-    "\nПлощадь пикселя: " + f(plan.pixel_area_m2) + " м²";
 }
+function refreshSpatialDraft(delay = 0) {
+  clearTimeout(spatialTimer);
+  const current = active, revision = ++spatialRevision;
+  if (!current) return;
+  const values = draftValues(), key = draftKey(values);
+  if (key && current.draft?.key === key && current.draft.plan) return;
+  current.draft = null;
+  byId("spatial-status").textContent = "";
+  byId("spatial-status").classList.remove("error");
+  if (key && key === appliedKey(current)) current.draft = {key,plan:current.spatial};
+  else if (key) current.draft = {key,pending:true};
+  updateSpatialInfo();
+  syncSpatialControls();
+  if (!current.draft?.pending) return;
+  const run = async () => {
+    const meta = current.originalMeta;
+    const params = new URLSearchParams({x:meta.x,y:meta.y,k:meta.k});
+    spatialFields.forEach((id,i) => params.set(id,values[i]));
+    try {
+      const plan = await requestJson("/spatial-plan?" + params, {signal:current.controller.signal});
+      if (active !== current || revision !== spatialRevision) return;
+      current.draft = {key,plan};
+    } catch (error) {
+      if (active !== current || revision !== spatialRevision) return;
+      current.draft = {key,error:error.message};
+    }
+    updateSpatialInfo();
+    syncSpatialControls();
+  };
+  if (delay) spatialTimer = setTimeout(run,delay);
+  else return run();
+}
+for (const id of spatialFields) {
+  byId(id).oninput = () => { spatialEdited = true; refreshSpatialDraft(180); };
+  byId(id).onchange = () => { spatialEdited = true; return refreshSpatialDraft(); };
+}
+byId("spatial-form").onsubmit = event => { event.preventDefault(); return applySpatial(); };
+byId("spatial-undo-draft").onclick = () => {
+  if (!active?.spatial) return;
+  spatialFields.forEach(id => { byId(id).value = active.params.get(id); });
+  return refreshSpatialDraft();
+};
+byId("spatial-to-analysis").onclick = () => { selectToolsTab("analysis-settings"); showTools(true); };
 function switchSpatial(current, params, plan, blob) {
   const originalMeta = current.originalMeta;
+  const draft = current.draft;
   const meta = plan ? {...originalMeta, y:plan.result_shape_yxk[0], x:plan.result_shape_yxk[1], floatCube:true} : originalMeta;
   const layer = selectedLayer === "channel" ? "channel" : "rgb";
   const fileInfo = byId("file-info").textContent.split(" · GSD ")[0];
   reset();
   active = {file:current.file, originalMeta, meta, params, spatial:plan,
-    previewFile:blob, analyses:{}, controller:new AbortController(), analyzing:false, visible:false};
+    previewFile:blob, draft:plan ? {key:spatialFields.map(id => Number(params.get(id))).join("|"),plan} : draft, analyses:{}, controller:new AbortController(), analyzing:false, visible:false};
   selectedLayer = layer;
   byId("file-info").textContent = fileInfo + (plan
     ? " · GSD " + formatSpatial(plan.target_gsd_m) + " м · " + meta.x + " × " + meta.y + " пикс. (float32)" : "");
@@ -494,6 +597,7 @@ function switchSpatial(current, params, plan, blob) {
   byId("contrast-controls").disabled = false;
   byId("image-empty").hidden = true;
   updateSpatialInfo();
+  if (!plan && draft?.pending) refreshSpatialDraft();
   syncResults();
   render();
 }
@@ -508,6 +612,8 @@ async function applySpatial() {
       if (!Number.isFinite(value) || value <= 0) throw Error("Введите положительные H, V, ν и GSD спутника.");
       params.set(id, value);
     }
+    if (!current.draft?.plan || current.draft.key !== draftKey(draftValues())) throw Error("Сначала проверьте параметры GSD.");
+    if (current.draft.key === appliedKey(current)) return;
     current.spatialPending = true;
     syncAnalysisControls();
     feedback.classList.remove("error");
@@ -542,7 +648,7 @@ function restoreSpatial() {
   switchSpatial(current, params, null, null);
   byId("spatial-status").textContent = "Исходный куб восстановлен. Для него запустите новый анализ.";
 }
-byId("spatial-apply").onclick = applySpatial;
+byId("spatial-apply").onclick = event => { event?.preventDefault(); return applySpatial(); };
 byId("spatial-reset").onclick = restoreSpatial;
 byId("spatial-download").onclick = () => {
   if (!active?.spatial) return;
@@ -665,6 +771,7 @@ byId("geometry-form").onsubmit = e => {
 };
 byId("analyze").onclick = analyze;
 byId("analysis-method").onchange = byId("sam-reference").onchange = syncAnalysisControls;
+for (const id of ["inner-window","outer-window","filter-min-area","filter-max-area"]) byId(id).oninput = syncPhysicalScale;
 byId("mode-channel").onclick = () => { selectedLayer = "channel"; render(); };
 byId("mode-rgb").onclick = () => { selectedLayer = "rgb"; render(); };
 byId("result-view").onchange = e => {
@@ -794,6 +901,8 @@ for (const tab of toolsTabs) {
     let next;
     if (event.key === "ArrowRight") next = (current + 1) % toolsTabs.length;
     else if (event.key === "ArrowLeft") next = (current - 1 + toolsTabs.length) % toolsTabs.length;
+    else if (event.key === "ArrowDown" && current + 3 < toolsTabs.length) next = current + 3;
+    else if (event.key === "ArrowUp" && current >= 3) next = current - 3;
     else if (event.key === "Home") next = 0;
     else if (event.key === "End") next = toolsTabs.length - 1;
     else return;

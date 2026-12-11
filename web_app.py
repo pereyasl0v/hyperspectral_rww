@@ -170,6 +170,21 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlsplit(self.path)
         path = url.path
+        if path == "/spatial-plan":
+            # Только геометрия: никакого чтения RWW, выделения куба или анализа.
+            args = parse_qs(url.query, keep_blank_values=True)
+            try:
+                y, x, k = (int(args[name][0]) for name in ("y", "x", "k"))
+                if not (1 <= x <= 16384 and 1 <= y <= 65535 and 2 <= k <= 512
+                        and 2 <= y * x <= MAX_PIXELS):
+                    raise ValueError("Недопустимые размеры исходного куба")
+                values = tuple(float(args[name][0]) for name in
+                               ("spatial_h", "spatial_v", "spatial_nu", "spatial_gsd"))
+                plan = spatial_plan((y, x, k), *values)
+            except (KeyError, ValueError) as error:
+                message = str(error) if isinstance(error, ValueError) else "Укажите размеры куба и все параметры GSD"
+                return self.json(400, {"error": message})
+            return self.json(200, plan)
         if path == "/validate":
             try:
                 size = int(parse_qs(url.query).get("size", [""])[0])

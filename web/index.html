@@ -124,6 +124,7 @@
         <div id="local-controls" hidden>
           <div class="pair"><label>Окно фона, пикс.<input id="outer-window" type="number" min="3" max="101" step="2" value="21"></label>
             <label>Исключение, пикс.<input id="inner-window" type="number" min="1" max="99" step="2" value="5"></label></div>
+          <p class="note" id="spatial-window-scale" hidden></p>
         </div>
         <div id="rx-controls" hidden><label for="rx-components">Спектральные признаки</label>
           <select id="rx-components"><option value="8">PCA · 8 компонент</option><option value="16">PCA · 16 компонент</option><option value="0">Все каналы</option></select></div>
@@ -166,6 +167,7 @@
             <label>Вытянутость до<input id="filter-elongation" type="number" min="1" step="any" value="10" placeholder="Без границы"></label></div>
           <div class="pair"><label>Заполненность от, %<input id="filter-extent" type="number" min="0" max="100" step="any" value="0"></label>
             <label>Связность<select id="filter-connectivity"><option value="8">8 соседей</option><option value="4">4 соседа</option></select></label></div>
+          <p class="note" id="spatial-area-scale" hidden></p>
         </fieldset>
         </div></div>
       </fieldset>
@@ -173,22 +175,65 @@
       <div class="mode-switch mask-comparison" role="group" aria-label="Сравнение масок"><button id="show-raw-mask" type="button" disabled aria-pressed="false">По порогу</button><button id="show-filtered-mask" type="button" disabled aria-pressed="false">После фильтров</button></div>
       <p class="note" id="mask-status" role="status" aria-live="polite"></p>
     </section>
-    <section class="panel" id="spatial-settings" role="tabpanel" aria-labelledby="tab-spatial" hidden>
-      <div class="section-heading"><h2>Пространственное укрупнение</h2>
+    <section class="panel spatial-panel" id="spatial-settings" role="tabpanel" aria-labelledby="tab-spatial" hidden>
+      <div class="section-heading"><div><h2>Пространственное разрешение</h2><p class="spatial-subtitle">Сравнение с аппаратурой спутника</p></div>
         <details class="info"><summary aria-label="Модель GSD" title="Модель GSD">i</summary><div class="info-body">
           <p>Предварительная модель: надир, плоская поверхность. Фокусное расстояние 16,58 мм. GSD X = 0,38 × H / 1000; GSD Y = V / ν. Принято, что 0,38 м при 1000 м — поперечный GSD; требуется сверка с паспортом аппаратуры.</p>
-          <p>Усредняются отсчёты каждого канала по площади перекрытия. Неполные целевые пиксели справа и снизу отбрасываются. PSF/MTF, спектральная чувствительность, калибровка и шум не моделируются.</p>
+          <p>Усреднение по площади перекрытия выполняется до спектрального анализа. Неполные пиксели справа и снизу отбрасываются. PSF/MTF, спектральная чувствительность, калибровка и шум не моделируются.</p>
         </div></details>
       </div>
-      <div class="pair"><label>Высота H, м<input id="spatial_h" type="number" step="any" min="0"></label>
-        <label>Скорость V, м/с<input id="spatial_v" type="number" step="any" min="0"></label></div>
-      <div class="pair"><label>Частота ν, строк/с<input id="spatial_nu" type="number" step="any" min="0"></label>
-        <label>GSD спутника, м<input id="spatial_gsd" type="number" step="any" min="0"></label></div>
-      <div class="spatial-actions"><button type="button" class="accent" id="spatial-apply" disabled>Укрупнить</button>
-        <button type="button" id="spatial-reset" disabled>Исходный</button></div>
-      <p class="note" id="spatial-info">Файл не открыт.</p>
-      <button class="wide" type="button" id="spatial-download" disabled>Сохранить масштаб JSON</button>
-      <p class="note" id="spatial-status" role="status" aria-live="polite"></p>
+      <div class="spatial-active" id="spatial-active" data-mode="original">
+        <span class="spatial-kicker">Активный куб</span>
+        <strong id="spatial-active-mode">Файл не открыт</strong>
+        <span id="spatial-active-shape">—</span>
+      </div>
+      <form id="spatial-form" novalidate>
+        <fieldset id="spatial-inputs" disabled>
+          <legend class="spatial-kicker">Параметры съёмки</legend>
+          <div class="pair spatial-pair">
+            <label for="spatial_h">Высота H<span class="spatial-unit"><input id="spatial_h" type="number" step="any" min="0" inputmode="decimal" placeholder="—" aria-describedby="spatial-source-x"><span>м</span></span></label>
+            <label for="spatial_v">Скорость V<span class="spatial-unit"><input id="spatial_v" type="number" step="any" min="0" inputmode="decimal" placeholder="—"><span>м/с</span></span></label>
+          </div>
+          <div class="pair spatial-pair">
+            <label for="spatial_nu">Частота ν<span class="spatial-unit"><input id="spatial_nu" type="number" step="any" min="0" inputmode="decimal" placeholder="—"><span>стр/с</span></span></label>
+            <div class="spatial-native"><span>Исходный GSD</span><strong id="spatial-source-x">X —</strong><strong id="spatial-source-y">Y —</strong></div>
+          </div>
+          <div class="spatial-target">
+            <label for="spatial_gsd">Целевой GSD спутника<span class="spatial-unit"><input id="spatial_gsd" type="number" step="any" min="0" inputmode="decimal" placeholder="—" aria-describedby="spatial-limits"><span>м/пикс.</span></span></label>
+            <p class="note" id="spatial-limits">Введите параметры съёмки для оценки диапазона.</p>
+          </div>
+        </fieldset>
+        <div class="spatial-preview">
+          <div class="spatial-preview-heading"><h3>Сравнение сеток</h3><span id="spatial-preview-state" role="status">Нет расчёта</span></div>
+          <table class="spatial-compare" aria-label="Исходная и целевая геометрия">
+            <thead><tr><th scope="col">Параметр</th><th scope="col">Исходная</th><th scope="col">Целевая</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">GSD X, м</th><td id="spatial-compare-gx">—</td><td id="spatial-compare-tx">—</td></tr>
+              <tr><th scope="row">GSD Y, м</th><td id="spatial-compare-gy">—</td><td id="spatial-compare-ty">—</td></tr>
+              <tr><th scope="row">Ширина X</th><td id="spatial-compare-x">—</td><td id="spatial-compare-nx">—</td></tr>
+              <tr><th scope="row">Строки Y</th><td id="spatial-compare-y">—</td><td id="spatial-compare-ny">—</td></tr>
+              <tr><th scope="row">Каналы K</th><td id="spatial-compare-k">—</td><td id="spatial-compare-nk">—</td></tr>
+              <tr><th scope="row">Пикселей</th><td id="spatial-compare-count">—</td><td id="spatial-compare-ncount">—</td></tr>
+              <tr><th scope="row">Площадь, м²</th><td id="spatial-compare-area">—</td><td id="spatial-compare-narea">—</td></tr>
+            </tbody>
+          </table>
+          <div class="spatial-metrics" id="spatial-metrics" hidden>
+            <div><span>Укрупнение X / Y</span><strong id="spatial-factors">—</strong></div>
+            <div><span>Меньше пикселей</span><strong id="spatial-reduction">—</strong></div>
+            <div><span>Куб float32</span><strong id="spatial-memory">—</strong></div>
+            <div><span>Сохранено площади</span><strong id="spatial-retained">—</strong></div>
+            <progress id="spatial-coverage" max="1" value="0" aria-label="Доля сохранённой площади"></progress>
+            <p class="note" id="spatial-crop"></p>
+          </div>
+          <p id="spatial-info" class="note" role="status">Откройте RWW-файл.</p>
+        </div>
+        <div class="spatial-footer">
+          <div class="spatial-actions"><button type="submit" class="accent" id="spatial-apply" disabled>Укрупнить</button><button type="button" id="spatial-reset" disabled>К исходному</button></div>
+          <p class="note" id="spatial-status" role="status" aria-live="polite"></p>
+          <div class="spatial-secondary"><button type="button" id="spatial-download" disabled title="Экспорт параметров активного куба">JSON масштаба</button><button type="button" id="spatial-to-analysis" disabled>К анализу →</button></div>
+          <button type="button" id="spatial-undo-draft" class="spatial-text-button" hidden>Вернуть применённые параметры</button>
+        </div>
+      </form>
     </section>
     <section class="panel" id="geometry" role="tabpanel" aria-labelledby="tab-file" hidden><div class="section-heading"><h2>Параметры файла</h2>
       <details class="info"><summary aria-label="Сведения о файле" title="Сведения о файле">i</summary><div class="info-body"><p id="geometry-info">Файл не открыт.</p></div></details></div>

@@ -272,3 +272,68 @@ details.info { position: relative; flex-shrink: 0; margin: 0 }
 .spatial-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 0 }
 #spatial-info { white-space: pre-line; font-variant-numeric: tabular-nums; overflow-wrap: anywhere }
 #spatial-status { overflow-wrap: anywhere }
+
+/* Шесть вкладок размещаются в два ряда: полные русские подписи не пересекаются. */
+.tools-header [role=tablist] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: #dce4ea }
+.tools-header [role=tab] { min-height: 34px; padding: 5px 3px; white-space: nowrap; background: #f1f4f6; font-size: 13px }
+.tools-header [aria-selected=true] { background: white; box-shadow: inset 0 -1px var(--accent) }
+#tools { min-width: 0 }
+@media (min-width: 1050px) { main { grid-template-columns: minmax(0, 1fr) clamp(310px, 28vw, 370px) } }
+@media (max-width: 800px) { #tools { width: min(350px, calc(100% - 12px)) } }
+.panel { overflow-y: auto; overscroll-behavior: contain }
+.spatial-panel { padding: 12px; font-variant-numeric: tabular-nums }
+.spatial-panel .section-heading { align-items: flex-start; margin-bottom: 10px; padding-bottom: 8px }
+.spatial-panel .section-heading h2 { font-size: 15px; line-height: 1.3 }
+.spatial-subtitle { font-size: 11px; color: var(--muted); margin-top: 3px }
+.spatial-kicker { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .055em; color: var(--muted) }
+.spatial-active { display: grid; gap: 1px; border: 1px solid #d5dfe6; border-left: 3px solid #8698a6; border-radius: 4px; padding: 7px 9px; margin-bottom: 10px; background: #f5f8fa }
+.spatial-active[data-mode=coarse] { border-left-color: var(--accent); background: #edf4f9 }
+.spatial-active strong { color: #233d54; font-size: 13px }
+#spatial-active-shape { color: var(--muted); font-size: 11px; overflow-wrap: anywhere }
+.spatial-panel fieldset { margin: 0 }
+.spatial-panel label { font-size: 12px; margin: 5px 0 0; min-width: 0 }
+.spatial-panel .pair { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
+.spatial-unit { display: block; position: relative; margin-top: 3px }
+.spatial-unit input:not([type=range]) { margin: 0; padding: 6px 43px 6px 8px; min-height: 34px; font-size: 14px; font-weight: 600; appearance: textfield; -moz-appearance: textfield }
+.spatial-unit input::-webkit-inner-spin-button { appearance: none }
+.spatial-unit > span { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); pointer-events: none; font-size: 10px; color: var(--muted); font-weight: 400; white-space: nowrap }
+.spatial-unit input[aria-invalid=true] { border-color: #b45142; background: #fff7f4 }
+.spatial-native { display: flex; flex-direction: column; justify-content: flex-end; gap: 0; font-size: 11px; padding: 3px 4px }
+.spatial-native span { color: var(--muted) }
+.spatial-native strong { color: #344b5c; font-weight: 600; overflow-wrap: anywhere }
+.spatial-target { border-top: 1px solid #e0e7eb; margin-top: 9px; padding-top: 4px }
+.spatial-target .spatial-unit input:not([type=range]) { padding-right: 60px; border-color: #8ca6ba }
+#spatial-limits { margin-top: 4px; font-size: 11px; line-height: 1.35 }
+.spatial-preview { margin-top: 11px; border: 1px solid #d5dfe6; border-radius: 4px; overflow: hidden }
+.spatial-preview-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 2px 6px; padding: 7px 8px; background: #f3f6f8 }
+.spatial-preview-heading h3 { margin: 0; font-size: 12px }
+#spatial-preview-state { font-size: 10px; color: var(--muted); font-weight: 600 }
+#spatial-preview-state[data-state=applied] { color: #285d46 }
+#spatial-preview-state[data-state=error] { color: #8c2f25 }
+.spatial-compare { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 11px; line-height: 1.35 }
+.spatial-compare th, .spatial-compare td { padding: 5px 6px; border-bottom: 1px solid #e6ecef; text-align: right; overflow-wrap: anywhere }
+.spatial-compare th:first-child { width: 36%; text-align: left; color: var(--muted); font-weight: 400 }
+.spatial-compare thead th { font-size: 10px; color: var(--muted); font-weight: 600; background: #fafbfc }
+.spatial-compare td:last-child { color: #214f74; font-weight: 600; background: #f4f8fc }
+.spatial-metrics { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px 8px; padding: 8px }
+.spatial-metrics > div { display: grid; gap: 1px; min-width: 0 }
+.spatial-metrics span { font-size: 10px; color: var(--muted) }
+.spatial-metrics strong { font-size: 12px; overflow-wrap: anywhere }
+#spatial-coverage { grid-column: 1/-1; width: 100%; height: 6px; accent-color: var(--accent); border: 0 }
+#spatial-crop { grid-column: 1/-1; font-size: 10px; line-height: 1.4 }
+#spatial-info { padding: 0 8px 7px; font-size: 11px; line-height: 1.4; white-space: normal }
+#spatial-info:empty, #spatial-status:empty { display: none }
+#spatial-info.error, #spatial-status.error { color: #8c2f25 }
+.spatial-footer { margin-top: 10px }
+.spatial-actions, .spatial-secondary { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; margin: 0 }
+.spatial-actions button, .spatial-secondary button { min-width: 0; padding: 6px 5px; font-size: 12px; min-height: 34px }
+.spatial-secondary { margin-top: 6px }
+.spatial-secondary button { font-weight: 500; min-height: 30px }
+#spatial-status { margin-top: 5px; font-size: 11px; line-height: 1.4 }
+.spatial-text-button { display: block; min-height: 28px; padding: 3px 0; border: 0; background: transparent; color: var(--accent); text-align: left; font-size: 11px; font-weight: 500 }
+#spatial-window-scale, #spatial-area-scale { font-size: 11px; line-height: 1.4; margin-top: 5px }
+@media (max-height: 720px) {
+  .spatial-panel { padding: 8px 10px }
+  .spatial-compare th, .spatial-compare td { padding-block: 3px }
+  .spatial-metrics { gap: 4px 8px; padding: 6px 8px }
+}

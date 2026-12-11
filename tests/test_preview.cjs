@@ -232,7 +232,7 @@ test("analysis sends SAM and local RX parameters only on demand and preserves th
     });
     return elements.get(id);
   };
-  let select, worker, serial = 0, holdFilter = false, releaseFilter;
+  let select, worker, serial = 0, holdFilter = false, releaseFilter, releasePlan;
   const retained = [];
   class Worker {
     constructor(){worker=this;}
@@ -251,10 +251,19 @@ test("analysis sends SAM and local RX parameters only on demand and preserves th
     fetch:async (url,options)=>{
       calls.push({url,options});
       if(url.startsWith("/validate")) return {ok:true,json:async()=>({x:3,y:4,k:2,header:0,packed12:false,bits_per_sample:8,rgb:[0,1,1]})};
+      if(url.startsWith("/spatial-plan?")) {
+        const g=Number(new URLSearchParams(url.split("?")[1]).get("spatial_gsd"));
+        if(g===0.1) return {ok:false,json:async()=>({error:"Требуется повышение детализации"})};
+        if(g===0.8) await new Promise(resolve=>{releasePlan=resolve;});
+        const plan={source_shape_yxk:[4,3,2],result_shape_yxk:[2,1,2],source_gsd_m:{x:0.38,y:0.38},
+          result_gsd_m:{x:g,y:g},factors:{x:g/0.38,y:g/0.38},cropped_m:{x:0.38,y:0},
+          target_gsd_m:g,pixel_area_m2:g*g,retained_fraction:2/3};
+        return {ok:true,json:async()=>plan};
+      }
       if(url.startsWith("/spatial?")) {
         const plan={source_shape_yxk:[4,3,2],result_shape_yxk:[2,1,2],source_gsd_m:{x:0.38,y:0.38},
           result_gsd_m:{x:0.76,y:0.76},factors:{x:2,y:2},cropped_m:{x:0.38,y:0},
-          target_gsd_m:0.76,pixel_area_m2:0.76**2};
+          target_gsd_m:0.76,pixel_area_m2:0.76**2,retained_fraction:2/3};
         return {ok:true,headers:{get:()=>JSON.stringify(plan)},blob:async()=>new Blob([new Float32Array([1.5,2.5,3.5,4.5])])};
       }
       if(url.startsWith("/filter-mask")) {
@@ -423,9 +432,17 @@ test("analysis sends SAM and local RX parameters only on demand and preserves th
 
   // Смена геометрии не запускает анализ, удаляет несовместимые слои и пиксель.
   for(const [id,value] of Object.entries({spatial_h:"1000",spatial_v:"0.38",spatial_nu:"1",spatial_gsd:"0.76"})) get(id).value=value;
+  await get("spatial_gsd").onchange();
+  assert.equal(calls.length,previous+1);
+  assert.match(calls.at(-1).url,/^\/spatial-plan\?/);
+  assert.equal(calls.at(-1).options.body,undefined);
+  assert.equal(get("spatial-preview-state").textContent,"Предварительно");
+  assert.equal(get("spatial-active-mode").textContent,"Исходный RWW");
+  assert.equal(get("result-local-score").disabled,false);
+  assert.equal(get("spatial-apply").disabled,false);
   const oldWorker=worker, oldRequest=oldWorker.request.id;
   await get("spatial-apply").onclick();
-  assert.equal(calls.length,previous+1);
+  assert.equal(calls.length,previous+2);
   assert.match(calls.at(-1).url,/^\/spatial\?/);
   assert.equal(calls.at(-1).options.body,file);
   assert.equal(worker.request.meta.floatCube,true);
@@ -440,6 +457,25 @@ test("analysis sends SAM and local RX parameters only on demand and preserves th
   assert.equal(draws.length,beforeStale);
   worker.onmessage({data:{id:worker.request.id,pixels:new Uint8ClampedArray(8)}});
   assert.equal(draws.at(-1),true);
+  assert.equal(get("spatial-preview-state").textContent,"Применено");
+  assert.equal(get("spatial-apply").disabled,true);
+  assert.match(get("spatial-active-mode").textContent,/Укрупнённый/);
+  get("spatial_gsd").value="0.8";
+  const oldPlan=get("spatial_gsd").onchange();
+  get("spatial_gsd").value="0.1";
+  await get("spatial_gsd").onchange();
+  assert.equal(get("spatial-preview-state").textContent,"Ошибка");
+  assert.equal(get("spatial-apply").disabled,true);
+  assert.match(get("spatial-info").textContent,/детализации/);
+  releasePlan();
+  await oldPlan;
+  assert.equal(get("spatial-preview-state").textContent,"Ошибка");
+  assert.match(get("spatial-active-mode").textContent,/Укрупнённый/);
+  await get("spatial-undo-draft").onclick();
+  assert.equal(Number(get("spatial_gsd").value),0.76);
+  assert.equal(get("spatial-preview-state").textContent,"Применено");
+  assert.equal(get("spatial-apply").disabled,true);
+  assert.equal(get("spatial-window-scale").hidden,false);
   get("analysis-method").value="sam";
   get("sam-reference").value="pixel";
   get("analysis-method").onchange();
@@ -459,6 +495,9 @@ test("analysis sends SAM and local RX parameters only on demand and preserves th
   assert.equal(worker.request.meta.x,3);
   assert.equal(worker.request.meta.y,4);
   assert.equal(worker.request.meta.floatCube,undefined);
+  assert.equal(get("spatial-preview-state").textContent,"Предварительно");
+  assert.equal(get("spatial-active-mode").textContent,"Исходный RWW");
+  assert.equal(get("spatial-window-scale").hidden,true);
   assert.equal(get("result-sam-score").disabled,true);
   worker.onmessage({data:{id:worker.request.id,pixels:new Uint8ClampedArray(48)}});
   get("analysis-method").value="global_rx";
