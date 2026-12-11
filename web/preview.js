@@ -85,7 +85,12 @@ self.onmessage = async ({ data }) => {
       const [black, white] = limits;
       const mapped = new Uint8ClampedArray(n);
       const factor = white > black ? 255 / (white - black) : 0;
-      for (let i = 0; i < n; i++) mapped[i] = (plane.pixels[i] - black) * factor;
+      for (let i = 0; i < n; i++) {
+        // В вещественном режиме делим перед масштабированием: 0.5 -> 127.5 -> 128.
+        mapped[i] = geometry.floatCube && white > black
+          ? (plane.pixels[i] - black) / (white - black) * 255
+          : (plane.pixels[i] - black) * factor;
+      }
       planes.set(index, mapped);
     }
     const [red, green = red, blue = red] = bands.map(index => planes.get(index));
