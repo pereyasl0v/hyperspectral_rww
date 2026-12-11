@@ -13,6 +13,7 @@ const derived = {
 let active, generation = 0, selection;
 let layerRequest = 0, overlayRequest = 0, spectrumRequest = 0, timer;
 let pixelSpectrum = null;
+const spatialFields = ["spatial_h", "spatial_v", "spatial_nu", "spatial_gsd"];
 function selectPixel(x, y) {
   if (!active?.visible || !active.worker) return;
   const id = ++spectrumRequest;
@@ -108,6 +109,9 @@ function reset() {
   byId("analysis-controls").disabled = true;
   byId("contrast-controls").disabled = true;
   byId("geometry-info").textContent = "Файл не открыт.";
+  byId("spatial-info").textContent = "Файл не открыт.";
+  byId("spatial-status").textContent = "";
+  byId("spatial-status").classList.remove("error");
   byId("analyze").textContent = "Рассчитать";
   byId("analyze").setAttribute("aria-busy", "false");
   byId("layer-name").textContent = "—";
@@ -128,11 +132,13 @@ function syncAnalysisControls() {
   byId("sam-pixel").hidden = !pixel;
   byId("sam-pixel").textContent = active?.spectrumPending ? "Чтение спектра…" : pixelSpectrum
     ? "X " + pixelSpectrum.x + " · Y " + pixelSpectrum.y : "Выберите пиксель на снимке";
-  byId("analyze").disabled = !active?.visible || active.analyzing || active.filtering || (pixel && (!pixelSpectrum || active.spectrumPending));
+  byId("analyze").disabled = !active?.visible || active.analyzing || active.filtering || active.spatialPending || (pixel && (!pixelSpectrum || active.spectrumPending));
   byId("method-note").textContent = method === "local_rx"
     ? "RX сравнивает пиксель с фоном в квадратном окне, исключая центральную зону. У границ окно обрезается. PCA сохраняет компоненты с наибольшей дисперсией. Ковариация регуляризуется с коэффициентом 0,01. Все каналы требуют больше времени."
     : sam ? "SAM сравнивает форму спектров. Угол дан в радианах. Больший угол означает большее отличие от эталона. Маска выделяет отличающиеся спектры. Нулевые спектры исключаются. Координаты эталона отсчитываются от нуля."
-    : "Махаланобис оценивает отклонение от фона всего снимка по исходным отсчётам.";
+    : "Махаланобис оценивает отклонение от фона всего снимка по численным отсчётам активного куба.";
+  if (active?.spatial) byId("method-note").textContent += " Активный GSD: " +
+    formatSpatial(active.spatial.target_gsd_m) + " м/пикс. Стороны окон в метрах равны числу пикселей × GSD. Проверьте размер фона и зоны исключения.";
   syncMaskControls();
 }
 function layerMethod(layer) {
@@ -157,7 +163,7 @@ function maskLayer(method, filtered) {
 function syncMaskControls() {
   const method = byId("mask-method").value;
   const output = active?.analyses?.[method];
-  const busy = active?.filtering || active?.analyzing;
+  const busy = active?.filtering || active?.analyzing || active?.spatialPending;
   byId("mask-controls").disabled = !output || busy;
   byId("geometry-filters").disabled = !output || busy || !byId("geometry-enabled").checked;
   byId("closing-radius").disabled = !output || busy || !byId("closing-enabled").checked;
@@ -165,6 +171,7 @@ function syncMaskControls() {
   byId("show-filtered-mask").disabled = !output?.filtered || busy;
   byId("show-raw-mask").setAttribute("aria-pressed", String(!!output && selectedLayer === maskLayer(method, false)));
   byId("show-filtered-mask").setAttribute("aria-pressed", String(!!output?.filtered && selectedLayer === maskLayer(method, true)));
+  syncSpatialControls();
 }
 function loadMaskSettings(output) {
   const config = output?.filtered?.parameters;
@@ -208,7 +215,7 @@ function maskSettingsChanged() {
 async function applyMask(showOriginal = false) {
   const current = active, method = byId("mask-method").value;
   const output = current?.analyses?.[method];
-  if (!output || current.filtering || current.analyzing) return;
+  if (!output || current.filtering || current.analyzing || current.spatialPending) return;
   const feedback = byId("mask-status");
   try {
     const percentile = byId("anomaly").valueAsNumber;
@@ -391,7 +398,7 @@ function render() {
       current.worker.onerror = () => {
         if (active === current) showStatus("Ошибка просмотра файла. Откройте его повторно.", true);
       };
-      message.file = current.file;
+      message.file = current.previewFile || current.file;
       message.meta = current.meta;
     }
     active.worker.postMessage(message);
@@ -411,7 +418,8 @@ async function openFile(file, title, version) {
     const prefix = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
     const meta = await requestJson("/validate?" + params + "&size=" + file.size + "&prefix=" + prefix);
     if (version !== generation) return;
-    active = { file, meta, params, analyses: {}, controller: new AbortController(), analyzing: false, visible: false };
+    active = { file, meta, originalMeta: meta, params, analyses: {}, controller: new AbortController(), analyzing: false, visible: false };
+    updateSpatialInfo();
     syncResults();
     byId("file-info").textContent = (meta.bits_per_sample + " бит на отсчёт") + " · " +
       meta.x + " × " + meta.y + " пикс. · Каналов: " + meta.k + " · " +
@@ -437,6 +445,115 @@ async function openFile(file, title, version) {
     showStatus(error.message, true);
   }
 }
+function formatSpatial(number) {
+  return Number(number).toLocaleString("ru-RU", {maximumSignificantDigits: 7});
+}
+function syncSpatialControls() {
+  const busy = active?.analyzing || active?.filtering || active?.spatialPending;
+  byId("spatial-apply").disabled = !active?.visible || !!busy;
+  byId("spatial-reset").disabled = !active?.spatial || !!busy;
+  byId("spatial-download").disabled = !active?.spatial || !!busy;
+  byId("spatial-mask-note").textContent = active?.spatial
+    ? "Площадь пикселя: " + formatSpatial(active.spatial.pixel_area_m2) +
+      " м². Площади в пикселях умножаются на эту величину, длины — на GSD. Проверьте фильтры для нового масштаба."
+    : "Площади и длины заданы в пикселях активного куба.";
+}
+function updateSpatialInfo() {
+  if (!active) return;
+  const meta = active.originalMeta;
+  const shape = values => values.join(" × ");
+  const info = byId("spatial-info"), plan = active.spatial;
+  if (!plan) {
+    info.textContent = "Исходный куб [Y, X, K]: " + shape([meta.y, meta.x, meta.k]) +
+      "\nИсходный режим · GSD не задан.";
+    return;
+  }
+  const f = formatSpatial;
+  info.textContent = "Исходный [Y, X, K]: " + shape(plan.source_shape_yxk) +
+    "\nGSD X / Y: " + f(plan.source_gsd_m.x) + " / " + f(plan.source_gsd_m.y) + " м" +
+    "\nКоэффициенты X / Y: " + f(plan.factors.x) + " / " + f(plan.factors.y) +
+    "\nРезультат [Y, X, K]: " + shape(plan.result_shape_yxk) +
+    "\nGSD X / Y: " + f(plan.result_gsd_m.x) + " / " + f(plan.result_gsd_m.y) + " м" +
+    "\nОбрезано справа / снизу: " + f(plan.cropped_m.x) + " / " + f(plan.cropped_m.y) + " м" +
+    "\nПлощадь пикселя: " + f(plan.pixel_area_m2) + " м²";
+}
+function switchSpatial(current, params, plan, blob) {
+  const originalMeta = current.originalMeta;
+  const meta = plan ? {...originalMeta, y:plan.result_shape_yxk[0], x:plan.result_shape_yxk[1], floatCube:true} : originalMeta;
+  const layer = selectedLayer === "channel" ? "channel" : "rgb";
+  const fileInfo = byId("file-info").textContent.split(" · GSD ")[0];
+  reset();
+  active = {file:current.file, originalMeta, meta, params, spatial:plan,
+    previewFile:blob, analyses:{}, controller:new AbortController(), analyzing:false, visible:false};
+  selectedLayer = layer;
+  byId("file-info").textContent = fileInfo + (plan
+    ? " · GSD " + formatSpatial(plan.target_gsd_m) + " м · " + meta.x + " × " + meta.y + " пикс. (float32)" : "");
+  byId("geometry-info").textContent = meta.x + " × " + meta.y + " пикс. · " + meta.k +
+    " каналов · " + (plan ? "float32, усреднённые отсчёты" : meta.bits_per_sample + " бит на отсчёт");
+  byId("layers").disabled = byId("layers").hidden = false;
+  byId("contrast-controls").disabled = false;
+  byId("image-empty").hidden = true;
+  updateSpatialInfo();
+  syncResults();
+  render();
+}
+async function applySpatial() {
+  const current = active;
+  if (!current?.visible || current.analyzing || current.filtering || current.spatialPending) return;
+  const feedback = byId("spatial-status");
+  try {
+    const params = new URLSearchParams(current.params);
+    for (const id of spatialFields) {
+      const value = byId(id).valueAsNumber;
+      if (!Number.isFinite(value) || value <= 0) throw Error("Введите положительные H, V, ν и GSD спутника.");
+      params.set(id, value);
+    }
+    current.spatialPending = true;
+    syncAnalysisControls();
+    feedback.classList.remove("error");
+    feedback.textContent = "Усреднение исходного куба…";
+    const response = await fetch("/spatial?" + params, {method:"POST",
+      headers:{"X-RWW-Client":"web"}, body:current.file, signal:current.controller.signal});
+    if (!response.ok) throw Error((await response.json()).error || "Ошибка укрупнения");
+    const plan = JSON.parse(response.headers.get("X-RWW-Spatial"));
+    const blob = await response.blob();
+    if (active !== current) return;
+    if (!plan || blob.size !== plan.result_shape_yxk.reduce((a,b) => a*b, 4))
+      throw Error("Сервер вернул неполный вещественный куб.");
+    switchSpatial(current, params, plan, blob);
+    feedback.textContent = "Укрупнение применено. Карты и маски сброшены; запустите анализ отдельно.";
+  } catch (error) {
+    if (active === current) {
+      feedback.textContent = error.message;
+      feedback.classList.add("error");
+    }
+  } finally {
+    if (active === current) {
+      current.spatialPending = false;
+      syncAnalysisControls();
+    }
+  }
+}
+function restoreSpatial() {
+  const current = active;
+  if (!current?.spatial || current.analyzing || current.filtering || current.spatialPending) return;
+  const params = new URLSearchParams(current.params);
+  for (const id of spatialFields) params.delete(id);
+  switchSpatial(current, params, null, null);
+  byId("spatial-status").textContent = "Исходный куб восстановлен. Для него запустите новый анализ.";
+}
+byId("spatial-apply").onclick = applySpatial;
+byId("spatial-reset").onclick = restoreSpatial;
+byId("spatial-download").onclick = () => {
+  if (!active?.spatial) return;
+  const blob = new Blob([JSON.stringify(active.spatial, null, 2)], {type:"application/json"});
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = "spatial.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+};
+
 function selectFile(file) {
   const version = ++generation;
   reset();
@@ -444,7 +561,7 @@ function selectFile(file) {
 }
 async function analyze() {
   const current = active;
-  if (!current?.visible || current.analyzing || current.filtering) return;
+  if (!current?.visible || current.analyzing || current.filtering || current.spatialPending) return;
   const feedback = byId("analysis-status");
   try {
     const params = new URLSearchParams(current.params);

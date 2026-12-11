@@ -59,6 +59,7 @@
       <button type="button" role="tab" id="tab-contrast" aria-controls="contrast-settings" aria-selected="false" tabindex="-1">Контраст</button>
       <button type="button" role="tab" id="tab-analysis" aria-controls="analysis-settings" aria-selected="false" tabindex="-1">Анализ</button>
       <button type="button" role="tab" id="tab-mask" aria-controls="mask-settings" aria-selected="false" tabindex="-1">Маска</button>
+      <button type="button" role="tab" id="tab-spatial" aria-controls="spatial-settings" aria-selected="false" tabindex="-1" title="Пространственное укрупнение">GSD</button>
       <button type="button" role="tab" id="tab-file" aria-controls="geometry" aria-selected="false" tabindex="-1">Файл</button>
     </div><button type="button" id="tools-close" aria-label="Закрыть параметры" title="Закрыть параметры">×</button></div>
     <section class="panel image-panel" id="image-settings" role="tabpanel" aria-labelledby="tab-view">
@@ -141,7 +142,7 @@
           <p id="threshold-note">Маска выделяет значения строго выше выбранного процентиля. При изменении порога используется готовая карта SAM/RX. Ползунок обновляет маску после отпускания, число — после подтверждения ввода. Процентиль не задаёт вероятность обнаружения объекта.</p>
           <div id="mask-filter-info" hidden><p>Замыкание соединяет разрывы квадратом со стороной 2r + 1. Затем проверяются размеры и форма связных областей. Каждый запуск начинается с карты значений и текущего порога.</p>
           <p>Площадь — число пикселей. Длина — большая сторона обрамляющего прямоугольника. Вытянутость — отношение главных осей по моментам пикселей. Заполненность — доля выделенных пикселей внутри прямоугольника, зависит от поворота области.</p>
-          <p>Пустые верхние границы отключают ограничения. При 8-связности учитываются соседи по диагонали. Сброс фильтров сохраняет порог.</p></div>
+          <p id="spatial-mask-note">Площади и длины заданы в пикселях активного куба.</p><p>Пустые верхние границы отключают ограничения. При 8-связности учитываются соседи по диагонали. Сброс фильтров сохраняет порог.</p></div>
         </div></details>
       </div>
       <fieldset id="mask-controls" disabled>
@@ -171,6 +172,23 @@
       <div class="mask-actions"><button id="apply-mask" type="button" class="accent" disabled>Обновить маску</button><button id="reset-mask" type="button" disabled>Сброс фильтров</button></div>
       <div class="mode-switch mask-comparison" role="group" aria-label="Сравнение масок"><button id="show-raw-mask" type="button" disabled aria-pressed="false">По порогу</button><button id="show-filtered-mask" type="button" disabled aria-pressed="false">После фильтров</button></div>
       <p class="note" id="mask-status" role="status" aria-live="polite"></p>
+    </section>
+    <section class="panel" id="spatial-settings" role="tabpanel" aria-labelledby="tab-spatial" hidden>
+      <div class="section-heading"><h2>Пространственное укрупнение</h2>
+        <details class="info"><summary aria-label="Модель GSD" title="Модель GSD">i</summary><div class="info-body">
+          <p>Предварительная модель: надир, плоская поверхность. Фокусное расстояние 16,58 мм. GSD X = 0,38 × H / 1000; GSD Y = V / ν. Принято, что 0,38 м при 1000 м — поперечный GSD; требуется сверка с паспортом аппаратуры.</p>
+          <p>Усредняются отсчёты каждого канала по площади перекрытия. Неполные целевые пиксели справа и снизу отбрасываются. PSF/MTF, спектральная чувствительность, калибровка и шум не моделируются.</p>
+        </div></details>
+      </div>
+      <div class="pair"><label>Высота H, м<input id="spatial_h" type="number" step="any" min="0"></label>
+        <label>Скорость V, м/с<input id="spatial_v" type="number" step="any" min="0"></label></div>
+      <div class="pair"><label>Частота ν, строк/с<input id="spatial_nu" type="number" step="any" min="0"></label>
+        <label>GSD спутника, м<input id="spatial_gsd" type="number" step="any" min="0"></label></div>
+      <div class="spatial-actions"><button type="button" class="accent" id="spatial-apply" disabled>Укрупнить</button>
+        <button type="button" id="spatial-reset" disabled>Исходный</button></div>
+      <p class="note" id="spatial-info">Файл не открыт.</p>
+      <button class="wide" type="button" id="spatial-download" disabled>Сохранить масштаб JSON</button>
+      <p class="note" id="spatial-status" role="status" aria-live="polite"></p>
     </section>
     <section class="panel" id="geometry" role="tabpanel" aria-labelledby="tab-file" hidden><div class="section-heading"><h2>Параметры файла</h2>
       <details class="info"><summary aria-label="Сведения о файле" title="Сведения о файле">i</summary><div class="info-body"><p id="geometry-info">Файл не открыт.</p></div></details></div>

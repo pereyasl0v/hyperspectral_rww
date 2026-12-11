@@ -17,7 +17,8 @@ from zipfile import ZipFile, ZIP_DEFLATED
 import numpy as np
 from PIL import Image
 
-from main import analyze_rww, LOWER_PERCENTILE, UPPER_PERCENTILE, ANOMALY_PERCENTILE
+from main import analyze_rww, load_rww_cube, LOWER_PERCENTILE, UPPER_PERCENTILE, ANOMALY_PERCENTILE
+from spatial_resampling import resample_cube, spatial_plan
 from mask_filters import MaskFilterConfig, filter_mask, save_regions
 from mahalanobis.overlay import highlight_anomalies
 from mahalanobis.anomaly_mask import calculate_percentile_threshold
@@ -97,7 +98,18 @@ def read_parameters(query, size, prefix=b""):
         raise ValueError(message)
     if not 2 <= frames * x <= MAX_PIXELS or frames > 65_535:
         raise ValueError("Допустимо от 2 до 4 млн пикселей и до 65535 кадров")
-    if pixel is not None and not (0 <= pixel[0] < x and 0 <= pixel[1] < frames):
+    spatial = None
+    spatial_keys = ("spatial_h", "spatial_v", "spatial_nu", "spatial_gsd")
+    if any(name in args for name in spatial_keys):
+        try:
+            spatial = tuple(float(args[name][0]) for name in spatial_keys)
+        except (KeyError, ValueError):
+            raise ValueError("Укажите все четыре численных параметра укрупнения") from None
+        plan = spatial_plan((frames, x, k), *spatial)
+        active_y, active_x, _ = plan["result_shape_yxk"]
+    else:
+        active_y, active_x = frames, x
+    if pixel is not None and not (0 <= pixel[0] < active_x and 0 <= pixel[1] < active_y):
         raise ValueError("Эталонный пиксель за границами изображения")
     if not 0 <= lower < upper <= 100 or not 0 < anomaly < 100:
         raise ValueError("Нужны 0 ≤ нижний < верхний ≤ 100 и 0 < порог аномалий < 100")
@@ -113,9 +125,12 @@ def read_parameters(query, size, prefix=b""):
     elif args.get("view") == ["reference"] and config.packed12 and (x, k) == (1392, 128):
         # Окно отображения из сопоставления с эталонным снимком. Расчёты используют исходный RAW.
         preview = (97, 89, 163)
-    return config, dict(lower=lower, upper=upper, anomaly=anomaly, preview=preview,
-                        method=method, inner=inner, outer=outer, components=components,
-                        reference=reference, pixel=pixel)
+    params = dict(lower=lower, upper=upper, anomaly=anomaly, preview=preview,
+                  method=method, inner=inner, outer=outer, components=components,
+                  reference=reference, pixel=pixel)
+    if spatial is not None:
+        params["spatial"] = spatial
+    return config, params
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -125,7 +140,7 @@ class Handler(BaseHTTPRequestHandler):
         self.root = root
         super().__init__(*args, **kwargs)
 
-    def headers_for(self, status, content_type, size, download=None):
+    def headers_for(self, status, content_type, size, download=None, extra=None):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(size))
@@ -133,6 +148,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         if download:
             self.send_header("Content-Disposition", f'attachment; filename="{download}"')
+        for name, value in (extra or {}).items():
+            self.send_header(name, value)
         self.end_headers()
 
     def json(self, status, payload):
@@ -202,7 +219,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         url = urlsplit(self.path)
-        if url.path not in ("/analyze", "/filter-mask"):
+        if url.path not in ("/analyze", "/filter-mask", "/spatial"):
             return self.send_error(404)
         # Пользовательский заголовок разрешает запуск только со страницы приложения.
         local_hosts = {f"{host}:{self.server.server_port}" for host in ("127.0.0.1", "localhost")}
@@ -259,6 +276,17 @@ class Handler(BaseHTTPRequestHandler):
             calculation = {k: v for k, v in original["parameters"].items() if k not in ("percentile", "threshold")}
             parameters = {"calculation": calculation, "threshold": threshold_parameters, "filters": config.to_dict(),
                           "order": ["threshold", "closing", "valid_pixels", "geometry"], "summary": summary}
+            if original.get("spatial"):
+                spatial = original["spatial"]
+                gsd = spatial["target_gsd_m"]
+                area = spatial["pixel_area_m2"]
+                parameters["physical_scale"] = {
+                    "pixel_area_m2": area,
+                    "min_area_m2": config.min_area * area if config.geometry else None,
+                    "max_area_m2": config.max_area * area if config.geometry and config.max_area else None,
+                    "max_length_m": config.max_length * gsd if config.geometry and config.max_length else None,
+                    "closing_side_m": (2 * config.closing_radius + 1) * gsd,
+                }
             # Сначала готовим все файлы. Сбой расчёта не уничтожает предыдущий вариант.
             with TemporaryDirectory(prefix="mask-", dir=folder) as temp:
                 prepared = Path(temp) / "filtered"
@@ -316,6 +344,20 @@ class Handler(BaseHTTPRequestHandler):
                     remaining -= len(chunk)
             with source.open("rb") as stream:
                 config, params = read_parameters(url.query, size, stream.read(32))
+            if url.path == "/spatial":
+                if "spatial" not in params:
+                    raise ValueError("Укажите параметры пространственного укрупнения")
+                cube, plan = resample_cube(load_rww_cube(source, config), *params["spatial"])
+                cube = np.ascontiguousarray(cube, dtype="<f4")
+                # Отдельный предпросмотр не занимает место среди трёх результатов анализа.
+                shutil.rmtree(folder)
+                try:
+                    self.headers_for(200, "application/octet-stream", cube.nbytes,
+                                     extra={"X-RWW-Spatial": json.dumps(plan, ensure_ascii=True)})
+                    self.wfile.write(memoryview(cube).cast("B"))
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                return
             result = analyze_rww(source, folder / "output", config, **params)
             source.unlink()
             result["bits_per_sample"] = config.bits_per_sample
@@ -323,7 +365,7 @@ class Handler(BaseHTTPRequestHandler):
             result["preview"] = params.get("preview")
             result["base"] = f"/results/{key}/"
             (folder / "result.json").write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
-        except (ValueError, OSError, np.linalg.LinAlgError) as error:
+        except (ValueError, OSError, MemoryError, np.linalg.LinAlgError) as error:
             shutil.rmtree(folder, ignore_errors=True)
             if isinstance(error, ValueError):
                 return self.json(400, {"error": str(error)})

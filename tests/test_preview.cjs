@@ -39,6 +39,21 @@ test("RAW8: RGB, constant plane and switching channel without reopening the file
   assert.deepEqual(gray.filter((_, i) => i % 4 === 0), [0,128,255]);
 });
 
+test("float32: fractional spectra, channel percentile and RGB use the active [Y,X,K] cube", async () => {
+  const render = previewer();
+  const values = [0.5,100.25, 2.5,50.25, 4.5,0.25];
+  const buffer = new ArrayBuffer(values.length * 4);
+  const bytes = new DataView(buffer);
+  values.forEach((value,i) => bytes.setFloat32(i*4,value,true));
+  const file = new Blob([buffer]);
+  const meta = {x:3,y:1,k:2,floatCube:true,rgb:[1,0,1]};
+  const gray = await render({file,meta,band:1,lower:25,upper:75});
+  assert.deepEqual(gray.filter((_,i)=>i%4===0),[0,128,255]);
+  assert.deepEqual(await render({action:"spectrum",x:1,y:0}),[2.5,50.25]);
+  const rgb = await render({rgb:true});
+  assert.deepEqual(rgb,[255,0,255,255,128,128,128,255,0,255,0,255]);
+});
+
 test("viewport keeps the zoom anchor, pans within image bounds and preserves view across layers", () => {
   const elements = new Map();
   const rasterDraws = [];
@@ -236,6 +251,12 @@ test("analysis sends SAM and local RX parameters only on demand and preserves th
     fetch:async (url,options)=>{
       calls.push({url,options});
       if(url.startsWith("/validate")) return {ok:true,json:async()=>({x:3,y:4,k:2,header:0,packed12:false,bits_per_sample:8,rgb:[0,1,1]})};
+      if(url.startsWith("/spatial?")) {
+        const plan={source_shape_yxk:[4,3,2],result_shape_yxk:[2,1,2],source_gsd_m:{x:0.38,y:0.38},
+          result_gsd_m:{x:0.76,y:0.76},factors:{x:2,y:2},cropped_m:{x:0.38,y:0},
+          target_gsd_m:0.76,pixel_area_m2:0.76**2};
+        return {ok:true,headers:{get:()=>JSON.stringify(plan)},blob:async()=>new Blob([new Float32Array([1.5,2.5,3.5,4.5])])};
+      }
       if(url.startsWith("/filter-mask")) {
         if(holdFilter) await new Promise(resolve=>{releaseFilter=resolve;});
         const parameters=Object.fromEntries(new URLSearchParams(url.split("?")[1]));
@@ -399,4 +420,50 @@ test("analysis sends SAM and local RX parameters only on demand and preserves th
   await get("analyze").onclick();
   assert.equal(calls.length,previous);
   assert.match(get("analysis-status").textContent,/нечётными/);
+
+  // Смена геометрии не запускает анализ, удаляет несовместимые слои и пиксель.
+  for(const [id,value] of Object.entries({spatial_h:"1000",spatial_v:"0.38",spatial_nu:"1",spatial_gsd:"0.76"})) get(id).value=value;
+  const oldWorker=worker, oldRequest=oldWorker.request.id;
+  await get("spatial-apply").onclick();
+  assert.equal(calls.length,previous+1);
+  assert.match(calls.at(-1).url,/^\/spatial\?/);
+  assert.equal(calls.at(-1).options.body,file);
+  assert.equal(worker.request.meta.floatCube,true);
+  assert.equal(worker.request.meta.x,1);
+  assert.equal(worker.request.meta.y,2);
+  assert.equal(get("result-local-score").disabled,true);
+  assert.equal(get("mask-controls").disabled,true);
+  assert.equal(get("download").hidden,true);
+  assert.equal(get("chart").hidden,true);
+  const beforeStale=draws.length;
+  oldWorker.onmessage({data:{id:oldRequest,pixels:new Uint8ClampedArray(48)}});
+  assert.equal(draws.length,beforeStale);
+  worker.onmessage({data:{id:worker.request.id,pixels:new Uint8ClampedArray(8)}});
+  assert.equal(draws.at(-1),true);
+  get("analysis-method").value="sam";
+  get("sam-reference").value="pixel";
+  get("analysis-method").onchange();
+  assert.equal(get("analyze").disabled,true);
+  select(0,1);
+  worker.onmessage({data:{action:"spectrum",id:worker.request.id,x:0,y:1,spectrum:[3.5,4.5]}});
+  await get("analyze").onclick();
+  params=new URLSearchParams(calls.at(-1).url.split("?")[1]);
+  assert.equal(params.get("spatial_gsd"),"0.76");
+  assert.equal(params.get("pixel_x"),"0");
+  assert.equal(params.get("pixel_y"),"1");
+  assert.equal(calls.at(-1).options.body,file);
+  const beforeRestore=calls.length;
+  get("spatial-reset").onclick();
+  assert.equal(calls.length,beforeRestore);
+  assert.equal(worker.request.file,file);
+  assert.equal(worker.request.meta.x,3);
+  assert.equal(worker.request.meta.y,4);
+  assert.equal(worker.request.meta.floatCube,undefined);
+  assert.equal(get("result-sam-score").disabled,true);
+  worker.onmessage({data:{id:worker.request.id,pixels:new Uint8ClampedArray(48)}});
+  get("analysis-method").value="global_rx";
+  get("analysis-method").onchange();
+  await get("analyze").onclick();
+  params=new URLSearchParams(calls.at(-1).url.split("?")[1]);
+  assert.equal(params.has("spatial_gsd"),false);
 });

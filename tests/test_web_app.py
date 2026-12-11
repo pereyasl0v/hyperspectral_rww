@@ -269,3 +269,91 @@ class WebAnalysisTests(unittest.TestCase):
                 self.request("/analyze?" + query, bytes(24))
             self.assertEqual(raised.exception.code, 400)
             self.assertTrue(json.load(raised.exception)["error"])
+
+    def test_spatial_preview_and_all_analysis_methods_use_same_float_cube(self):
+        from spectral_methods import local_rx_map, spectral_angle_map
+
+        for packed12 in (False, True):
+            with self.subTest(packed12=packed12):
+                rng = np.random.default_rng(42)
+                cube = rng.integers(1, 4096 if packed12 else 256, (6, 8, 4), dtype=np.uint16)
+                flat = cube.transpose(0, 2, 1).ravel()
+                if packed12:
+                    pairs = flat.reshape(-1, 2)
+                    groups = np.empty((len(pairs), 3), dtype=np.uint8)
+                    groups[:, :2] = pairs >> 4
+                    groups[:, 2] = (pairs[:, 0] & 15) | ((pairs[:, 1] & 15) << 4)
+                    raw = pack("<8I", 1024, 0, 0, 48, 0, 0, 4, 8).ljust(1024, b"\0") + groups.tobytes()
+                    geometry = "geometry=auto"
+                else:
+                    raw = flat.astype(np.uint8).tobytes()
+                    geometry = "x=8&k=4&header=0"
+                query = geometry + "&spatial_h=1000&spatial_v=0.57&spatial_nu=2&spatial_gsd=0.57"
+                req = Request(self.url + "/spatial?" + query, data=raw, headers={"X-RWW-Client": "web"})
+                with patch("web_app.analyze_rww", side_effect=AssertionError("Предпросмотр не запускает анализ")):
+                    with urlopen(req, timeout=30) as response:
+                        plan = json.loads(response.headers["X-RWW-Spatial"])
+                        preview = np.frombuffer(response.read(), dtype="<f4").reshape(plan["result_shape_yxk"])
+                self.assertEqual(preview.shape, (3, 5, 4))
+                self.assertEqual(plan["source_shape_yxk"], [6, 8, 4])
+                self.assertTrue(np.any(preview != np.floor(preview)))
+                # Независимый эталон площади: Y — пары строк, X — 1.5 исходных пикселя.
+                for j in range(3):
+                    for i in range(5):
+                        weights = np.array([max(0, min((i+1)*1.5, x+1) - max(i*1.5, x)) for x in range(8)])
+                        expected = np.sum(cube[j*2:j*2+2] * weights[None, :, None], axis=(0, 1)) / 3
+                        np.testing.assert_allclose(preview[j, i], expected, rtol=1e-7)
+                samples = preview.reshape(-1, 4).astype(np.float64)
+                mean = samples.mean(axis=0)
+                cov = np.cov(samples.T)
+                delta = samples - mean
+                expected_global = np.sum((delta @ np.linalg.pinv(cov)) * delta, axis=1).reshape(3, 5)
+                for method in ("global_rx", "local_rx", "sam"):
+                    result = json.loads(self.request("/analyze?" + query + "&method=" + method +
+                        "&reference=pixel&pixel_x=4&pixel_y=2&inner=1&outer=3&components=0", raw))
+                    self.assertEqual((result["y"], result["x"], result["k"]), preview.shape)
+                    self.assertEqual(result["spatial"], plan)
+                    np.testing.assert_allclose(result["spectrum"], mean)
+                    folder = "mahalanobis" if method == "global_rx" else method
+                    with ZipFile(io.BytesIO(self.request(result["base"] + "archive.zip"))) as bundle:
+                        self.assertEqual(json.loads(bundle.read("spatial.json")), plan)
+                        self.assertEqual(json.loads(bundle.read(folder + "/parameters.json"))["spatial"], plan)
+                        distance = np.load(io.BytesIO(bundle.read(folder + "/distance_map.npy")))
+                        if method == "sam":
+                            target = np.load(io.BytesIO(bundle.read("sam/reference_spectrum.npy")))
+                            np.testing.assert_array_equal(target, preview[2, 4])
+                            expected = spectral_angle_map(preview, "pixel", pixel=(4, 2))
+                        elif method == "local_rx":
+                            expected, _ = local_rx_map(preview, mean, cov, inner=1, outer=3, components=0)
+                        else:
+                            expected = expected_global
+                        np.testing.assert_allclose(distance, expected, rtol=1e-7, atol=1e-10)
+                        with Image.open(io.BytesIO(bundle.read("visualization/rgb.png"))) as image:
+                            self.assertEqual(image.size, (5, 3))
+                    self.request("/filter-mask?result=" + result["base"].split("/")[2] +
+                                 "&geometry=1&min_area=2&max_area=4", b"")
+                    with ZipFile(io.BytesIO(self.request(result["base"] + "archive.zip"))) as bundle:
+                        settings = json.loads(bundle.read("filtered/parameters.json"))
+                        self.assertEqual(settings["calculation"]["spatial"], plan)
+                        self.assertAlmostEqual(settings["physical_scale"]["min_area_m2"], 2 * 0.57**2)
+                # Обычный анализ того же файла без параметров использует исходные размеры.
+                original = json.loads(self.request("/analyze?" + geometry, raw))
+                self.assertEqual((original["y"], original["x"], original["k"]), cube.shape)
+                self.assertIsNone(original["spatial"])
+
+    def test_spatial_validation_and_active_pixel_bounds(self):
+        raw = bytes(range(48))
+        base = "x=6&k=2&header=0"
+        spatial = "&spatial_h=1000&spatial_v=0.38&spatial_nu=1&spatial_gsd=0.76"
+        for query in (base, base + "&spatial_h=1000",
+                      base + spatial.replace("0.76", "0.1"),
+                      base + spatial.replace("1000", "nan"),
+                      base + spatial.replace("0.76", "100")):
+            with self.subTest(query=query), self.assertRaises(HTTPError) as invalid:
+                self.request("/spatial?" + query, raw)
+            self.assertEqual(invalid.exception.code, 400)
+        with self.assertRaises(HTTPError) as invalid:
+            self.request("/analyze?" + base + spatial +
+                         "&method=sam&reference=pixel&pixel_x=4&pixel_y=0", raw)
+        self.assertEqual(invalid.exception.code, 400)
+        self.assertIn("границами", json.load(invalid.exception)["error"])

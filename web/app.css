@@ -266,3 +266,9 @@ details.info { position: relative; flex-shrink: 0; margin: 0 }
   .mask-actions button, .mask-comparison button { min-height: 28px }
   #mask-status { margin-top: 5px; font-size: 11px }
 }
+
+/* Укрупнение: отдельная компактная вкладка; прокручивается только панель при малой высоте. */
+#spatial-settings { overflow-y: auto }
+.spatial-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 0 }
+#spatial-info { white-space: pre-line; font-variant-numeric: tabular-nums; overflow-wrap: anywhere }
+#spatial-status { overflow-wrap: anywhere }
