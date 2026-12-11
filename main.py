@@ -1,222 +1,150 @@
-"""Главная точка запуска гиперспектрального проекта.
-
-main.py только управляет последовательностью вызовов модулей.
-Сами вычисления находятся в отдельных функциях.
-"""
+"""Общий конвейер анализа RWW и точка входа для пакетного запуска."""
 
 from pathlib import Path
 import json
 
 import numpy as np
 
-from channel_builder import build_channel_images
 from cube_builder import frames_to_cube
 from frame_splitter import split_frames
 from mahalanobis.anomaly_mask import create_anomaly_mask
 from mahalanobis.covariance import calculate_covariance_matrix
 from mahalanobis.distance import calculate_mahalanobis_distance_map
 from mahalanobis.distance_visualization import stretch_distance_map
-from mahalanobis.image_saver import save_anomaly_overlay, save_distance_map
+from mahalanobis.image_saver import save_anomaly_overlay, save_distance_map, save_mask_layer
 from mahalanobis.mean_spectrum import calculate_mean_spectrum
 from mahalanobis.overlay import highlight_anomalies
 from rww_reader import RWWConfig, read_rww
-from visualization.composite import build_mean_visualization
-from visualization.image_saver import save_channel_images as save_visual_channel_images
+from spectral_methods import local_rx_map, spectral_angle_map, validate_windows
+from spatial_resampling import resample_cube
 from visualization.image_saver import save_grayscale_image
-from visualization.robust_normalizer import robust_normalize_channels
 from visualization.rgb_builder import build_rgb_image
 from visualization.rgb_image_saver import save_rgb_image
-
-# -----------------------------------------------------------------------------
-# НАСТРОЙКИ
-# -----------------------------------------------------------------------------
+from visualization.robust_normalizer import robust_normalize_image
 
 INPUT_FILE = Path("data/input/file.rww")
 OUTPUT_DIR = Path("data/output")
-
-X = 1392
-K = 128
-HEADER_SIZE = 1024
-
-# Робастная нормализация используется только для визуализации.
 LOWER_PERCENTILE = 1.0
 UPPER_PERCENTILE = 98.0
-
-# Параметр визуального выделения наиболее отклонённых пикселей.
 ANOMALY_PERCENTILE = 98.0
 
-# Размер блока вычислений Mahalanobis.
-BLOCK_SIZE = 100_000
+
+def load_rww_cube(path, config=None):
+    """Единое декодирование RWW для просмотра и анализа."""
+    rww = read_rww(path, config)
+    config = rww.config
+    frames = split_frames(rww.payload, config.x_size, config.k_size)
+    del rww
+    return frames_to_cube(frames, config.x_size, config.k_size)
+
+
+def analyze_rww(path: Path, output: Path, config: RWWConfig | None = None, *,
+                lower: float = LOWER_PERCENTILE, upper: float = UPPER_PERCENTILE,
+                anomaly: float = ANOMALY_PERCENTILE,
+                preview: tuple[int, int, int] | None = None,
+                method: str = "global_rx", inner: int = 5, outer: int = 21,
+                components: int = 8, reference: str = "local",
+                pixel: tuple[int, int] | None = None,
+                spatial: tuple[float, float, float, float] | None = None) -> dict:
+    """Рассчитать изображения и массивы в указанном каталоге."""
+    if not 0 <= lower < upper <= 100 or not 0 < anomaly < 100:
+        raise ValueError("Проверьте границы процентилей")
+    if method not in ("global_rx", "local_rx", "sam"):
+        raise ValueError("Неизвестный метод анализа")
+    if method == "local_rx" or (method == "sam" and reference == "local"):
+        validate_windows(inner, outer)
+    cube = load_rww_cube(path, config)
+    spatial_metadata = None
+    if spatial is not None:
+        cube, spatial_metadata = resample_cube(cube, *spatial)
+    y, x, k = cube.shape
+
+    visual = output / "visualization"
+    math_dir = output / ("mahalanobis" if method == "global_rx" else method)
+    math_dir.mkdir(parents=True, exist_ok=True)
+    # Обрабатываем по одному каналу, чтобы не хранить второй float32-куб.
+    mean_image = np.zeros((y, x), dtype=np.float32)
+    for index in range(k):
+        channel = robust_normalize_image(cube[:, :, index], lower, upper)
+        save_grayscale_image(channel, visual / "channels" / f"channel_{index + 1:02d}.png")
+        mean_image += channel
+    mean_image /= k
+    save_grayscale_image(mean_image, visual / "mean_spectrum.png")
+
+    if preview is not None:
+        number, black, white = preview
+        if not (1 <= number <= k and black < white):
+            raise ValueError("Проверьте номер канала и окно яркости")
+        raw_channel = cube[:, :, number - 1].astype(np.float32)
+        save_grayscale_image((raw_channel - black) / (white - black), visual / "preview.png")
+
+    rgb = build_rgb_image(cube, wavelength_min_nm=490, wavelength_max_nm=1000)
+    normalized_rgb = np.stack(
+        [robust_normalize_image(rgb[:, :, i], lower, upper) for i in range(3)], axis=-1
+    )
+    save_rgb_image(normalized_rgb, visual / "rgb.png")
+    del normalized_rgb, rgb
+
+    block = min(100_000, max(1, 1_000_000 // k))
+    spectrum = calculate_mean_spectrum(cube)
+    parameters = {"method": method, "percentile": anomaly}
+    if spatial_metadata is not None:
+        parameters["spatial"] = spatial_metadata
+        (output / "spatial.json").write_text(json.dumps(spatial_metadata, ensure_ascii=False, indent=2), encoding="utf-8")
+    np.save(math_dir / "mean_spectrum.npy", spectrum)
+    if method == "sam":
+        distance = spectral_angle_map(cube, reference, pixel=pixel, inner=inner, outer=outer)
+        parameters.update(reference=reference, unit="rad")
+        if reference == "pixel":
+            parameters["pixel"] = list(pixel)
+            np.save(math_dir / "reference_spectrum.npy", cube[pixel[1], pixel[0]])
+        target_label = (f"X {pixel[0]} · Y {pixel[1]}" if reference == "pixel"
+                        else "локальный фон" if reference == "local" else "средний спектр")
+        label = f"SAM · {target_label} · рад"
+    else:
+        covariance = calculate_covariance_matrix(cube, spectrum, block_size=block)
+        np.save(math_dir / "covariance_matrix.npy", covariance)
+        if method == "local_rx":
+            distance, details = local_rx_map(cube, spectrum, covariance,
+                                            inner=inner, outer=outer, components=components)
+            parameters.update(details)
+            feature_label = f"PCA {details['components']}" if details["pca"] else f"{k} каналов"
+            label = f"Локальный RX · D² · {feature_label}"
+        else:
+            distance = calculate_mahalanobis_distance_map(cube, spectrum, covariance, block_size=block)
+            label = "Квадрат расстояния Махаланобиса"
+    if method == "local_rx" or (method == "sam" and reference == "local"):
+        parameters.update(inner=inner, outer=outer)
+        if spatial_metadata is not None:
+            gsd = spatial_metadata['target_gsd_m']
+            parameters['window_sides_m'] = {'inner': inner * gsd, 'outer': outer * gsd}
+    valid = np.isfinite(distance)
+    if not valid.any():
+        raise ValueError("Нет ненулевых спектров для расчёта SAM")
+    mask = create_anomaly_mask(distance, percentile=anomaly)
+    parameters["threshold"] = float(np.percentile(distance[valid], anomaly))
+    parameters["invalid_pixels"] = int((~valid).sum())
+    for name, array in (("distance_map", distance), ("anomaly_mask", mask)):
+        np.save(math_dir / f"{name}.npy", array)
+    score_name = "mahalanobis_distance.png" if method == "global_rx" else "score.png"
+    mask_name = "mahalanobis_anomalies_red.png" if method == "global_rx" else "anomalies.png"
+    save_distance_map(stretch_distance_map(distance), math_dir / score_name)
+    save_anomaly_overlay(highlight_anomalies(mean_image, mask),
+                         math_dir / mask_name)
+    save_mask_layer(mask, math_dir / "mask.png")
+    (math_dir / "parameters.json").write_text(json.dumps(parameters, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"x": x, "y": y, "k": k, "spectrum": spectrum.tolist(), "count": int(mask.sum()),
+            "method": method, "parameters": parameters, "label": label,
+            "spatial": spatial_metadata,
+            "layers": {"distance": f"{math_dir.name}/{score_name}",
+                       "mask": f"{math_dir.name}/{mask_name}",
+                       "mask_layer": f"{math_dir.name}/mask.png"}}
 
 
 def main() -> None:
-    # 1. Считывание RWW -------------------------------------------------------
-    rww = read_rww(
-        INPUT_FILE,
-        config=RWWConfig(
-            header_size=HEADER_SIZE,
-            x_size=X,
-            k_size=K,
-        ),
-    )
-
-    Y = rww.y_size
-    print(f"RWW прочитан: X={X}, Y={Y}, K={K}")
-
-    # 2. RAW -> последовательность кадров -----------------------------------
-    raw_frames = split_frames(
-        rww.payload,
-        x_size=X,
-        k_size=K,
-    )
-    print(f"Кадров получено: {len(raw_frames)}")
-
-    # 3. Кадры -> гиперспектральный куб P[Y, X, K] -----------------------------
-    cube = frames_to_cube(
-        raw_frames,
-        x_size=X,
-        k_size=K,
-    )
-    print(f"Куб построен: shape={cube.shape} (Y, X, K)")
-
-    # -------------------------------------------------------------------------
-    # ПОТОК 1. ВИЗУАЛИЗАЦИЯ С ROBUST NORMALIZATION
-    # -------------------------------------------------------------------------
-
-    raw_channels = build_channel_images(cube)
-    visual_channels = robust_normalize_channels(
-        raw_channels,
-        lower_percentile=LOWER_PERCENTILE,
-        upper_percentile=UPPER_PERCENTILE,
-    )
-
-    visualization_dir = OUTPUT_DIR / "visualization" / "channels"
-    saved_visual_channels = save_visual_channel_images(
-        visual_channels,
-        visualization_dir,
-    )
-
-    mean_visualization = build_mean_visualization(visual_channels)
-    save_grayscale_image(
-        mean_visualization,
-        OUTPUT_DIR / "visualization" / "mean_spectrum.png",
-    )
-
-    print(f"Визуализация каналов сохранена: {len(saved_visual_channels)}")
-
-    # -------------------------------------------------------------------------
-    # ПОТОК 2. MAHALANOBIS НА НЕНОРМАЛИЗОВАННЫХ ДАННЫХ
-    # -------------------------------------------------------------------------
-
-    mahalanobis_dir = OUTPUT_DIR / "mahalanobis"
-    mahalanobis_dir.mkdir(parents=True, exist_ok=True)
-
-    # 4. mu = [mu_1, ..., mu_K] ----------------------------------------------
-    mean_spectrum = calculate_mean_spectrum(cube)
-    np.save(mahalanobis_dir / "mean_spectrum.npy", mean_spectrum)
-    print("Средний спектр mu рассчитан")
-
-    # 5. Sigma ---------------------------------------------------------------
-    covariance_matrix = calculate_covariance_matrix(
-        cube,
-        mean_spectrum,
-        block_size=BLOCK_SIZE,
-    )
-    np.save(mahalanobis_dir / "covariance_matrix.npy", covariance_matrix)
-    print("Ковариационная матрица Sigma рассчитана")
-
-    # 6. D²_M для каждого XY -------------------------------------------------
-    distance_map = calculate_mahalanobis_distance_map(
-        cube,
-        mean_spectrum,
-        covariance_matrix,
-        block_size=BLOCK_SIZE,
-    )
-    np.save(mahalanobis_dir / "distance_map.npy", distance_map)
-    print(
-        "Расстояние Махаланобиса рассчитано: "
-        f"shape={distance_map.shape}, "
-        f"min={distance_map.min():.4f}, max={distance_map.max():.4f}"
-    )
-
-    # 7. Карта D², растянутая для отображения -------------------------------
-    distance_visualization = stretch_distance_map(distance_map)
-    save_distance_map(
-        distance_visualization,
-        mahalanobis_dir / "mahalanobis_distance.png",
-    )
-
-    # 8. Маска наиболее отклонённых пикселей --------------------------------
-    anomaly_mask = create_anomaly_mask(
-        distance_map,
-        percentile=ANOMALY_PERCENTILE,
-    )
-    np.save(mahalanobis_dir / "anomaly_mask.npy", anomaly_mask)
-
-    # 9. Выделение отклонений красным ----------------------------------------
-    anomaly_overlay = highlight_anomalies(
-        mean_visualization,
-        anomaly_mask,
-    )
-    save_anomaly_overlay(
-        anomaly_overlay,
-        mahalanobis_dir / "mahalanobis_anomalies_red.png",
-    )
-
-    print(
-        f"Пикселей выделено как отклонения: "
-        f"{int(anomaly_mask.sum())} из {anomaly_mask.size}"
-    )
-
-  
-    # -------------------------------------------------------------------------
-    # RGB-ВИЗУАЛИЗАЦИЯ
-    # -------------------------------------------------------------------------
-
-    rgb_image = build_rgb_image(
-        cube,
-        wavelength_min_nm=490,
-        wavelength_max_nm=1000,
-    )
-
-    print(f"RGB shape до нормализации: {rgb_image.shape}")
-    print(
-        f"RGB диапазон до нормализации: "
-        f"{rgb_image.min()} ... {rgb_image.max()}"
-    )
-
-    # Разделяем RGB на три отдельных изображения
-    rgb_channels = [
-        rgb_image[:, :, 0],  # R
-        rgb_image[:, :, 1],  # G
-        rgb_image[:, :, 2],  # B
-    ]
-
-    # Нормализуем каждый канал отдельно
-    rgb_channels = robust_normalize_channels(
-        rgb_channels,
-        lower_percentile=LOWER_PERCENTILE,
-        upper_percentile=UPPER_PERCENTILE,
-    )
-
-    # Снова собираем RGB
-    rgb_image = np.stack(
-        rgb_channels,
-        axis=-1,
-    )
-
-    print(f"RGB shape после нормализации: {rgb_image.shape}")
-    print(
-        f"RGB диапазон после нормализации: "
-        f"{rgb_image.min():.3f} ... {rgb_image.max():.3f}"
-    )
-
-    save_rgb_image(
-        rgb_image,
-        OUTPUT_DIR / "visualization" / "rgb.png",
-    )
-
-    print(f"Результат: {OUTPUT_DIR.resolve()}")
+    result = analyze_rww(INPUT_FILE, OUTPUT_DIR)
+    print(f"Куб [Y, X, K]: {result['y']} × {result['x']} × {result['k']}")
+    print(f"Выделено пикселей: {result['count']}. Результат: {OUTPUT_DIR.resolve()}")
 
 
 if __name__ == "__main__":
