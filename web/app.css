@@ -337,3 +337,15 @@ details.info { position: relative; flex-shrink: 0; margin: 0 }
   .spatial-compare th, .spatial-compare td { padding-block: 3px }
   .spatial-metrics { gap: 4px 8px; padding: 6px 8px }
 }
+
+/* Действия остаются доступны, даже если сравнение не помещается по высоте. */
+#spatial-settings { display: flex; flex-direction: column; overflow: hidden }
+#spatial-settings > .section-heading, #spatial-settings > .spatial-active { flex: none }
+#spatial-form { display: grid; grid-template-rows: minmax(0,1fr) auto; flex: 1; min-height: 0 }
+.spatial-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 3px 4px; margin-inline: -3px; scrollbar-width: thin }
+.spatial-footer { border-top: 1px solid #d5dfe6; padding-top: 8px; margin-top: 6px; background: white }
+@media (max-height: 420px) {
+  #spatial-settings { display: block; overflow-y: auto }
+  #spatial-form { display: block }
+  .spatial-scroll { overflow: visible }
+}
