@@ -458,3 +458,6 @@ details.info { position: relative; flex-shrink: 0; margin: 0 }
 @media (max-height: 430px) {
   #tools[data-roomy=true] .spatial-scroll { overflow: visible }
 }
+
+#tools[data-roomy=true] #analysis-controls:has(#sam-controls[hidden]):has(#rx-controls[hidden]) #method-controls { grid-column: 1/-1 }
+#tools[data-roomy=true] #geometry-form .panel-scroll:has(#manual[hidden]) #file-profile { grid-column: 1/-1 }

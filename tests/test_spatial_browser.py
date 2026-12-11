@@ -38,7 +38,12 @@ class SpatialBrowserTests(unittest.TestCase):
                             expect(page.locator("#save-png")).to_be_enabled()
                             if width <= 800:
                                 page.locator("#tools-toggle").click()
+                            if width >= 1440:
+                                page.locator("#tools-expand").click()
+                                expect(page.locator("#tools")).to_have_attribute("data-roomy", "true")
                             page.locator("#tab-spatial").click()
+                            if width >= 1440:
+                                self.assertEqual(page.locator(".spatial-scroll").evaluate("(el) => getComputedStyle(el).display"), "grid")
                             self.assertTrue(page.evaluate("""() => {
                                 const tabs = [...document.querySelectorAll('[role=tab]')];
                                 return tabs.every(t => t.scrollWidth <= t.clientWidth + 1)
@@ -143,6 +148,9 @@ class SpatialBrowserTests(unittest.TestCase):
                                 page.mouse.up()
                                 self.assertGreater(page.locator("#tools").bounding_box()["width"], start)
                                 handle.dblclick()
+                            if width >= 1440:
+                                page.locator("#tools-expand").click()
+                                expect(page.locator("#tools")).to_have_attribute("data-roomy", "true")
                             page.locator("#tools-density").click()
                             expect(page.locator("#tools")).to_have_attribute("data-density", "comfortable")
                             assert_layout()
@@ -177,6 +185,13 @@ class SpatialBrowserTests(unittest.TestCase):
                             expect(page.locator("#mask-context")).to_contain_text("Сначала рассчитайте")
                             expect(page.locator("#apply-mask")).to_be_disabled()
                             page.locator("#tab-analysis").click()
+                            page.locator("#analysis-method").select_option("local_rx")
+                            expect(page.locator("#rx-controls")).to_be_visible()
+                            expect(page.locator("#local-controls")).to_be_visible()
+                            if width >= 1440:
+                                self.assertEqual(page.locator("#analysis-controls").evaluate("(el) => getComputedStyle(el).display"), "grid")
+                            page.locator("#analysis-method").select_option("sam")
+                            expect(page.locator("#sam-controls")).to_be_visible()
                             page.locator("#analysis-method").select_option("global_rx")
                             expect(page.locator("#analyze")).to_be_enabled()
                             page.locator("#analyze").click()
@@ -186,6 +201,8 @@ class SpatialBrowserTests(unittest.TestCase):
                             expect(page.locator("#mask-settings")).to_be_visible()
                             page.locator("#mask-mode-filters").click()
                             page.locator("#geometry-enabled").check()
+                            if width >= 1440:
+                                self.assertEqual(page.locator("#geometry-filters").evaluate("(el) => getComputedStyle(el).display"), "grid")
                             page.locator("#filter-min-area").fill("1")
                             page.locator("#filter-max-area").fill("1000")
                             page.locator("#apply-mask").click()
@@ -207,7 +224,8 @@ class SpatialBrowserTests(unittest.TestCase):
                             # Плотность и ширина сохраняются в браузере.
                             page.locator("#tools-density").click()
                             if width > 800:
-                                page.locator("#tools-expand").click()
+                                if page.locator("#tools-expand").get_attribute("aria-pressed") == "false":
+                                    page.locator("#tools-expand").click()
                                 saved_width = page.locator("#tools").bounding_box()["width"]
                             page.reload()
                             if width <= 800:

@@ -610,8 +610,8 @@ function switchSpatial(current, params, plan, blob) {
   selectedLayer = layer;
   byId("file-info").textContent = fileInfo + (plan
     ? " · GSD " + formatSpatial(plan.target_gsd_m) + " м · " + meta.x + " × " + meta.y + " пикс. (float32)" : "");
-  byId("geometry-info").textContent = meta.x + " × " + meta.y + " пикс. · " + meta.k +
-    " каналов · " + (plan ? "float32, усреднённые отсчёты" : meta.bits_per_sample + " бит на отсчёт");
+  byId("geometry-info").textContent = originalMeta.x + " × " + originalMeta.y + " пикс. · " + originalMeta.k +
+    " каналов · " + originalMeta.bits_per_sample + " бит на отсчёт (исходный файл)";
   byId("layers").disabled = byId("layers").hidden = false;
   byId("contrast-controls").disabled = false;
   byId("image-empty").hidden = true;
