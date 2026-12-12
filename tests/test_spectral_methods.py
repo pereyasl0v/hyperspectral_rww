@@ -141,6 +141,24 @@ class LocalContrastTests(unittest.TestCase):
             values, _ = contrast_map(np.zeros((4, n, 3)), "madshape")
             np.testing.assert_array_equal(values, 0)
 
+    def test_robust_contrast_resists_single_background_outlier(self):
+        from local_contrast import contrast_map
+
+        clean = np.full((11, 11, 4), 100, dtype=np.uint16)
+        clean[5, 5, :] = 120
+        contaminated = clean.copy()
+        contaminated[2, 2, :] = 1000
+
+        lsc_clean, _ = contrast_map(clean, "l1", inner=3, outer=7, bands=0)
+        lsc_contaminated, _ = contrast_map(contaminated, "l1", inner=3, outer=7, bands=0)
+        rlsc_clean, _ = contrast_map(clean, "mad", inner=3, outer=7, bands=0)
+        rlsc_contaminated, _ = contrast_map(contaminated, "mad", inner=3, outer=7, bands=0)
+
+        # Единичный выброс сдвигает среднее фонового кольца, но не его медиану.
+        self.assertNotAlmostEqual(float(lsc_clean[5, 5]), float(lsc_contaminated[5, 5]))
+        self.assertAlmostEqual(float(rlsc_clean[5, 5]), float(rlsc_contaminated[5, 5]), places=10)
+        self.assertEqual(float(rlsc_clean[5, 5]), 8.0)
+
     def test_channels_windows_and_tiling(self):
         from local_contrast import contrast_map
 
