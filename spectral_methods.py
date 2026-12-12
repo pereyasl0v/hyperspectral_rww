@@ -51,6 +51,7 @@ def spectral_angle_map(cube, reference="local", *, pixel=None, inner=5, outer=21
     """SAM в радианах. Нулевые спектры дают NaN и исключаются из маски."""
     if reference not in ("local", "mean", "pixel"):
         raise ValueError("Эталон SAM должен быть локальным фоном, средним спектром или выбранным пикселем")
+    target = None
     if reference == "local":
         validate_windows(inner, outer)
     elif reference == "pixel":
