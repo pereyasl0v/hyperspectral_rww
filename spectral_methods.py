@@ -1,11 +1,13 @@
-"""SAM и локальный RX по исходным отсчётам спектрального куба."""
+"""Векторизованные спектральные методы и локальные статистики."""
 
 import numpy as np
 
+from compute_backend import cpu_worker_count, parallel_map
+
 
 def validate_windows(inner, outer):
-    if not (isinstance(inner, int) and isinstance(outer, int)
-            and 1 <= inner < outer <= 101 and inner % 2 and outer % 2):
+    if (not isinstance(inner, int) or not isinstance(outer, int)
+            or not (1 <= inner < outer <= 101 and inner % 2 and outer % 2)):
         raise ValueError("Размеры окон должны быть нечётными: 1 ≤ исключение < фон ≤ 101 пикс.")
 
 
@@ -45,7 +47,7 @@ def _neighborhood(features, bounds, inner, outer):
     return tile, count, ring_sum
 
 
-def spectral_angle_map(cube, reference="local", *, pixel=None, inner=5, outer=21):
+def spectral_angle_map(cube, reference="local", *, pixel=None, inner=5, outer=21, workers=None):
     """SAM в радианах. Нулевые спектры дают NaN и исключаются из маски."""
     if reference not in ("local", "mean", "pixel"):
         raise ValueError("Эталон SAM должен быть локальным фоном, средним спектром или выбранным пикселем")
@@ -61,20 +63,28 @@ def spectral_angle_map(cube, reference="local", *, pixel=None, inner=5, outer=21
     if reference != "local" and not np.any(target):
         raise ValueError("Эталонный спектр нулевой. Выберите другой пиксель или фон.")
     result = np.full(cube.shape[:2], np.nan)
-    for bounds in _tiles(cube.shape, 128):
+    worker_count = cpu_worker_count(workers)
+
+    def calculate(bounds):
         y0, y1, x0, x1 = bounds
         samples = cube[y0:y1, x0:x1].astype(np.float64)
+        local_target = target
         if reference == "local":
             tile, count, ring_sum = _neighborhood(cube, bounds, inner, outer)
-            target = ring_sum(tile) / count[..., None]
-        denominator = np.linalg.norm(samples, axis=-1) * np.linalg.norm(target, axis=-1)
-        cosine = np.divide(np.sum(samples * target, axis=-1), denominator,
+            local_target = ring_sum(tile) / count[..., None]
+        denominator = np.linalg.norm(samples, axis=-1) * np.linalg.norm(local_target, axis=-1)
+        cosine = np.divide(np.sum(samples * local_target, axis=-1), denominator,
                            out=np.full(denominator.shape, np.nan), where=denominator > 0)
-        result[y0:y1, x0:x1] = np.arccos(np.clip(cosine, -1, 1))
+        return bounds, np.arccos(np.clip(cosine, -1, 1))
+
+    for bounds, values in parallel_map(calculate, _tiles(cube.shape, 128), worker_count):
+        y0, y1, x0, x1 = bounds
+        result[y0:y1, x0:x1] = values
     return result
 
 
-def local_rx_map(cube, mean, covariance, *, inner=5, outer=21, components=8, shrinkage=0.01):
+def local_rx_map(cube, mean, covariance, *, inner=5, outer=21, components=8, shrinkage=0.01,
+                 workers=None):
     """Локальные среднее и полная ковариация в кольце, затем D².
 
     components=0 сохраняет все каналы. При PCA сохраняются направления с
@@ -104,10 +114,12 @@ def local_rx_map(cube, mean, covariance, *, inner=5, outer=21, components=8, shr
     side = max(1, min(128, int(np.sqrt(1_000_000 / (q * q)))))
     ii, jj = np.triu_indices(q)
     diagonal = np.arange(q)
-    for bounds in _tiles(cube.shape, side):
+    # RX формирует q×q матрицу на каждый пиксель; ограничиваем число потоков памятью.
+    worker_count = min(2, cpu_worker_count(workers))
+
+    def calculate(bounds):
         y0, y1, x0, x1 = bounds
         tile, count, ring_sum = _neighborhood(features, bounds, inner, outer)
-        # Центрирование до суммирования уменьшает потерю точности вторых моментов.
         offset = np.zeros(q) if basis is not None else mean
         tile -= offset
         local_mean = ring_sum(tile) / count[..., None]
@@ -123,5 +135,10 @@ def local_rx_map(cube, mean, covariance, *, inner=5, outer=21, components=8, shr
         local_cov[..., diagonal, diagonal] += (shrinkage * scale + floor)[..., None]
         delta = features[y0:y1, x0:x1].astype(np.float64) - offset - local_mean
         solved = np.linalg.solve(local_cov, delta[..., None])[..., 0]
-        result[y0:y1, x0:x1] = np.maximum(np.sum(delta * solved, axis=-1), 0)
-    return result, {"components": q, "pca": basis is not None, "shrinkage": shrinkage}
+        return bounds, np.maximum(np.sum(delta * solved, axis=-1), 0)
+
+    for bounds, values in parallel_map(calculate, _tiles(cube.shape, side), worker_count):
+        y0, y1, x0, x1 = bounds
+        result[y0:y1, x0:x1] = values
+    return result, {"components": q, "pca": basis is not None,
+                    "shrinkage": shrinkage, "workers": worker_count}
