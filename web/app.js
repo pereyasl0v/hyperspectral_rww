@@ -471,7 +471,8 @@ async function openFile(file, title, version) {
     byId("compute-backend").value = "auto";
     byId("compute-info").textContent = compute.gpu_available
       ? "NVIDIA " + compute.gpu_name + " · свободно " + compute.gpu_memory_free_mb + " из " + compute.gpu_memory_total_mb + " МиБ VRAM. Авто выберет GPU для крупных карт."
-      : "CUDA GPU не обнаружена в Python-среде. Сейчас доступен многопоточный CPU; для GPU установите CuPy по инструкции README.";
+      : "GPU пока недоступна для вычислений. Многопоточный CPU работает." +
+        (compute.gpu_error ? " Диагностика: " + compute.gpu_error : " Проверьте установку CuPy и CUDA по README.");
     updateSpatialInfo();
     if (spatialEdited) refreshSpatialDraft();
     syncResults();
