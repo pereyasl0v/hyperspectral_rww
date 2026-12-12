@@ -172,6 +172,7 @@ function syncAnalysisControls() {
   byId("sam-controls").hidden = !sam;
   byId("local-controls").hidden = !local;
   byId("contrast-bands-controls").hidden = !localContrasts.has(method);
+  byId("compute-controls").hidden = !localContrasts.has(method);
   byId("rx-controls").hidden = method !== "local_rx";
   byId("sam-pixel").hidden = !pixel;
   byId("sam-pixel").textContent = active?.spectrumPending ? "Чтение спектра…" : pixelSpectrum
@@ -465,6 +466,13 @@ async function openFile(file, title, version) {
     const meta = await requestJson("/validate?" + params + "&size=" + file.size + "&prefix=" + prefix);
     if (version !== generation) return;
     active = { file, meta, originalMeta: meta, params, analyses: {}, controller: new AbortController(), analyzing: false, visible: false };
+    const compute = meta.compute || {};
+    const gpuOption = byId("compute-backend").querySelector('option[value="gpu"]');
+    gpuOption.disabled = !compute.gpu_available;
+    byId("compute-backend").value = "auto";
+    byId("compute-info").textContent = compute.gpu_available
+      ? "NVIDIA " + compute.gpu_name + " · свободно " + compute.gpu_memory_free_mb + " из " + compute.gpu_memory_total_mb + " МиБ VRAM. Авто выберет GPU для крупных карт."
+      : "CUDA GPU не обнаружена в Python-среде. Сейчас доступен многопоточный CPU; для GPU установите CuPy по инструкции README.";
     updateSpatialInfo();
     if (spatialEdited) refreshSpatialDraft();
     syncResults();
@@ -741,7 +749,10 @@ async function analyze() {
     const reference = byId("sam-reference").value;
     params.set("method", method);
     params.set("reference", reference);
-    if (localContrasts.has(method)) params.set("bands", byId("contrast-bands").value);
+    if (localContrasts.has(method)) {
+      params.set("bands", byId("contrast-bands").value);
+      params.set("backend", byId("compute-backend").value);
+    }
     if (usesWindow(method, reference)) {
       const inner = byId("inner-window").valueAsNumber, outer = byId("outer-window").valueAsNumber;
       if (!(Number.isInteger(inner) && Number.isInteger(outer) && inner >= 1 && inner < outer && outer <= 101 && inner % 2 && outer % 2))

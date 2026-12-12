@@ -27,6 +27,7 @@ from visualization.rgb_image_saver import save_rgb_image
 from rww_reader import RWWConfig, detect_config
 from visualization.rgb_builder import rgb_indices
 from local_contrast import METHODS, validate_method
+from compute_backend import compute_info
 
 SCORE_DIRS = "|".join(re.escape(m) for m in METHODS if m != "global_rx")
 
@@ -59,6 +60,9 @@ def read_parameters(query, size, prefix=b""):
         raise ValueError("Параметры должны быть числами") from None
     method = args.get("method", ["global_rx"])[0]
     reference = args.get("reference", ["local"])[0]
+    backend = args.get("backend", ["auto"])[0]
+    if backend not in ("auto", "cpu", "gpu"):
+        raise ValueError("Вычислитель должен быть auto, cpu или gpu")
     validate_method(method, reference, inner, outer, bands)
     if reference not in ("local", "mean", "pixel") or components not in (0, 8, 16):
         raise ValueError("Проверьте эталон SAM и число компонент RX")
@@ -128,7 +132,7 @@ def read_parameters(query, size, prefix=b""):
         preview = (97, 89, 163)
     params = dict(lower=lower, upper=upper, anomaly=anomaly, preview=preview,
                   method=method, inner=inner, outer=outer, components=components,
-                  reference=reference, pixel=pixel, bands=bands)
+                  reference=reference, pixel=pixel, bands=bands, backend=backend)
     if spatial is not None:
         params["spatial"] = spatial
     return config, params
@@ -206,6 +210,7 @@ class Handler(BaseHTTPRequestHandler):
                 "header": config.header_size, "packed12": config.packed12,
                 "bits_per_sample": config.bits_per_sample,
                 "rgb": rgb_indices(config.k_size, 490, 1000), "preview": params["preview"],
+                "compute": compute_info(),
             })
         if path in STATIC:
             name, mime = STATIC[path]

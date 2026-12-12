@@ -153,6 +153,15 @@
           <select id="contrast-bands"><option value="12">До 12 равномерно</option><option value="0">Все каналы</option></select>
           <button type="button" class="wide" id="contrast-preset">Окна 11 и 3 · до 12 каналов</button>
         </div>
+        <div id="compute-controls" hidden>
+          <label for="compute-backend">Вычислитель</label>
+          <select id="compute-backend">
+            <option value="auto">Автоматически · GPU при наличии</option>
+            <option value="cpu">CPU · многопоточный</option>
+            <option value="gpu">GPU · NVIDIA CUDA</option>
+          </select>
+          <p class="note" id="compute-info">Проверка доступных вычислителей…</p>
+        </div>
         <div id="sam-controls" hidden>
           <label for="sam-reference">Сравнить с</label>
           <select id="sam-reference"><option value="local">Локальный фон</option><option value="mean">Средний спектр снимка</option><option value="pixel">Выбранный пиксель</option></select>

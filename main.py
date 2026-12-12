@@ -17,6 +17,7 @@ from mahalanobis.overlay import highlight_anomalies
 from rww_reader import RWWConfig, read_rww
 from spectral_methods import local_rx_map, spectral_angle_map
 from local_contrast import CONTRASTS, CONTROLS, contrast_map, uses_window, validate_method
+from compute_backend import cpu_worker_count
 from spatial_resampling import resample_cube
 from visualization.image_saver import save_grayscale_image
 from visualization.rgb_builder import build_rgb_image
@@ -46,7 +47,8 @@ def analyze_rww(path: Path, output: Path, config: RWWConfig | None = None, *,
                 method: str = "global_rx", inner: int = 5, outer: int = 21,
                 components: int = 8, bands: int = 12, reference: str = "local",
                 pixel: tuple[int, int] | None = None,
-                spatial: tuple[float, float, float, float] | None = None) -> dict:
+                spatial: tuple[float, float, float, float] | None = None,
+                backend: str = "auto", workers: int | None = None) -> dict:
     """Рассчитать изображения и массивы в указанном каталоге."""
     if not 0 <= lower < upper <= 100 or not 0 < anomaly < 100:
         raise ValueError("Проверьте границы процентилей")
@@ -91,12 +93,15 @@ def analyze_rww(path: Path, output: Path, config: RWWConfig | None = None, *,
         (output / "spatial.json").write_text(json.dumps(spatial_metadata, ensure_ascii=False, indent=2), encoding="utf-8")
     np.save(math_dir / "mean_spectrum.npy", spectrum)
     if method in CONTRASTS or method in CONTROLS:
-        distance, details = contrast_map(cube, method, inner=inner, outer=outer, bands=bands)
+        distance, details = contrast_map(cube, method, inner=inner, outer=outer, bands=bands,
+                                         backend=backend, workers=workers)
         parameters.update(details)
         label = (f"{CONTRASTS[method]} · каналов {len(details['channels'])}" if method in CONTRASTS
                  else f"{CONTROLS[method]} · контроль")
     elif method == "sam":
-        distance = spectral_angle_map(cube, reference, pixel=pixel, inner=inner, outer=outer)
+        distance = spectral_angle_map(cube, reference, pixel=pixel, inner=inner, outer=outer,
+                                      workers=workers)
+        parameters.update(workers=cpu_worker_count(workers))
         parameters.update(reference=reference, unit="rad")
         if reference == "pixel":
             parameters["pixel"] = list(pixel)
@@ -109,7 +114,7 @@ def analyze_rww(path: Path, output: Path, config: RWWConfig | None = None, *,
         np.save(math_dir / "covariance_matrix.npy", covariance)
         if method == "local_rx":
             distance, details = local_rx_map(cube, spectrum, covariance,
-                                            inner=inner, outer=outer, components=components)
+                                            inner=inner, outer=outer, components=components, workers=workers)
             parameters.update(details)
             feature_label = f"PCA {details['components']}" if details["pca"] else f"{k} каналов"
             label = f"Локальный RX · D² · {feature_label}"
