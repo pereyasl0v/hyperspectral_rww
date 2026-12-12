@@ -177,15 +177,21 @@ class LocalContrastTests(unittest.TestCase):
         from compute_backend import cupy_module
         from local_contrast import contrast_map
 
-        cube = np.random.default_rng(17).integers(1, 256, (8, 9, 3), dtype=np.uint16)
+        # Прямоугольная форма отдельно проверяет индексы интегрального изображения GPU.
+        cube = np.random.default_rng(17).integers(1, 256, (19, 23, 3), dtype=np.uint16)
+        methods = ("brightness", "l1", "shape", "mad", "madshape")
         if cupy_module() is None:
             with self.assertRaisesRegex(ValueError, "GPU недоступен"):
-                contrast_map(cube, "mad", backend="gpu")
+                contrast_map(cube, "mad", inner=3, outer=7, backend="gpu")
         else:
-            cpu, _ = contrast_map(cube, "mad", backend="cpu", workers=1)
-            gpu, details = contrast_map(cube, "mad", backend="gpu")
-            np.testing.assert_allclose(gpu, cpu, rtol=1e-10, atol=1e-10)
-            self.assertEqual(details["compute_backend"], "gpu")
+            for method in methods:
+                with self.subTest(method=method):
+                    cpu, _ = contrast_map(cube, method, inner=3, outer=7, bands=0,
+                                          backend="cpu", workers=1)
+                    gpu, details = contrast_map(cube, method, inner=3, outer=7, bands=0,
+                                                backend="gpu")
+                    np.testing.assert_allclose(gpu, cpu, rtol=1e-10, atol=1e-10)
+                    self.assertEqual(details["compute_backend"], "gpu")
 
     def test_spectral_methods_parallel_match_serial(self):
         rng = np.random.default_rng(18)

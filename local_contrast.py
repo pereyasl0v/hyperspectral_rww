@@ -68,7 +68,7 @@ def _ring_mean_gpu(image, inner, outer, cp):
         a = pad - width // 2
         b = a + width
         return (integral[b:b+h, b:b+w] - integral[a:a+h, b:b+w]
-                - integral[b:b+h, a:a+w] + integral[a:a+w, a:a+w])
+                - integral[b:b+h, a:a+w] + integral[a:a+h, a:a+w])
 
     background = values[0, 0] + (square(outer) - square(inner)) / (outer**2 - inner**2)
     return cp.asnumpy(background)
