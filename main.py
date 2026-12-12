@@ -1,6 +1,7 @@
 """Общий конвейер анализа RWW и точка входа для пакетного запуска."""
 
 from pathlib import Path
+from time import perf_counter
 import json
 
 import numpy as np
@@ -92,6 +93,7 @@ def analyze_rww(path: Path, output: Path, config: RWWConfig | None = None, *,
         parameters["spatial"] = spatial_metadata
         (output / "spatial.json").write_text(json.dumps(spatial_metadata, ensure_ascii=False, indent=2), encoding="utf-8")
     np.save(math_dir / "mean_spectrum.npy", spectrum)
+    algorithm_started = perf_counter()
     if method in CONTRASTS or method in CONTROLS:
         distance, details = contrast_map(cube, method, inner=inner, outer=outer, bands=bands,
                                          backend=backend, workers=workers)
@@ -121,6 +123,7 @@ def analyze_rww(path: Path, output: Path, config: RWWConfig | None = None, *,
         else:
             distance = calculate_mahalanobis_distance_map(cube, spectrum, covariance, block_size=block)
             label = "Квадрат расстояния Махаланобиса"
+    parameters["algorithm_seconds"] = round(perf_counter() - algorithm_started, 6)
     if uses_window(method, reference):
         parameters.update(inner=inner, outer=outer)
         if spatial_metadata is not None:

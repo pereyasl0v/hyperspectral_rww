@@ -795,7 +795,12 @@ async function analyze() {
     byId("download").hidden = false;
     byId("download").href = output.base + "archive.zip";
     byId("analyze").textContent = "Пересчитать";
-    feedback.textContent = "Карта значений рассчитана.";
+    const elapsed = output.parameters?.algorithm_seconds;
+    const backend = output.parameters?.compute_backend;
+    feedback.textContent = Number.isFinite(elapsed)
+      ? "Карта рассчитана за " + elapsed.toLocaleString("ru-RU", {maximumFractionDigits:2}) + " с" +
+        (backend ? " · " + (backend === "gpu" ? "GPU" : "CPU · " + output.parameters.workers + " потока") : "") + "."
+      : "Карта значений рассчитана.";
 
     selectedLayer = method === "global_rx" ? "distance" : method + "_distance";
     render();

@@ -143,6 +143,7 @@ class WebAnalysisTests(unittest.TestCase):
                 self.assertEqual(result["parameters"]["channels"], [1, 2, 3, 4])
                 self.assertEqual(result["parameters"]["compute_backend"], "cpu")
                 self.assertGreaterEqual(result["parameters"]["workers"], 1)
+                self.assertGreaterEqual(result["parameters"]["algorithm_seconds"], 0)
                 np.testing.assert_allclose(values, contrast_map(cube, method, inner=1, outer=5)[0])
         for query in ("method=mad&outer=4", "method=madshape&bands=7", "method=mad&backend=unknown", "method=unknown", "method=local_rx&outer=4", "method=local_rx&inner=9&outer=5",
                       "method=sam&reference=pixel", "method=sam&reference=pixel&pixel_x=8&pixel_y=0",
