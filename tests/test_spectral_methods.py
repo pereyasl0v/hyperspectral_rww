@@ -159,6 +159,49 @@ class LocalContrastTests(unittest.TestCase):
         self.assertAlmostEqual(float(rlsc_clean[5, 5]), float(rlsc_contaminated[5, 5]), places=10)
         self.assertEqual(float(rlsc_clean[5, 5]), 8.0)
 
+    def test_parallel_contrast_matches_serial(self):
+        from local_contrast import contrast_map
+
+        cube = np.random.default_rng(2026).integers(1, 4096, (101, 107, 5), dtype=np.uint16)
+        for method in ("brightness", "l1", "shape", "mad", "madshape"):
+            with self.subTest(method=method):
+                serial, _ = contrast_map(cube, method, inner=3, outer=11, bands=0,
+                                         backend="cpu", workers=1)
+                parallel, details = contrast_map(cube, method, inner=3, outer=11, bands=0,
+                                                 backend="cpu", workers=3)
+                np.testing.assert_allclose(parallel, serial, rtol=0, atol=1e-12)
+                self.assertEqual(details["compute_backend"], "cpu")
+                self.assertEqual(details["workers"], 3)
+
+    def test_gpu_backend_is_optional_and_explicit(self):
+        from compute_backend import cupy_module
+        from local_contrast import contrast_map
+
+        cube = np.random.default_rng(17).integers(1, 256, (8, 9, 3), dtype=np.uint16)
+        if cupy_module() is None:
+            with self.assertRaisesRegex(ValueError, "GPU недоступен"):
+                contrast_map(cube, "mad", backend="gpu")
+        else:
+            cpu, _ = contrast_map(cube, "mad", backend="cpu", workers=1)
+            gpu, details = contrast_map(cube, "mad", backend="gpu")
+            np.testing.assert_allclose(gpu, cpu, rtol=1e-10, atol=1e-10)
+            self.assertEqual(details["compute_backend"], "gpu")
+
+    def test_spectral_methods_parallel_match_serial(self):
+        rng = np.random.default_rng(18)
+        cube = rng.integers(1, 256, (9, 11, 4), dtype=np.uint8)
+        sam_serial = spectral_angle_map(cube, inner=1, outer=5, workers=1)
+        sam_parallel = spectral_angle_map(cube, inner=1, outer=5, workers=3)
+        np.testing.assert_allclose(sam_parallel, sam_serial, rtol=0, atol=1e-12)
+        mean = cube.mean(axis=(0, 1))
+        covariance = np.cov(cube.reshape(-1, 4).T)
+        rx_serial, _ = local_rx_map(cube, mean, covariance, inner=1, outer=5,
+                                    components=0, workers=1)
+        rx_parallel, details = local_rx_map(cube, mean, covariance, inner=1, outer=5,
+                                            components=0, workers=2)
+        np.testing.assert_allclose(rx_parallel, rx_serial, rtol=1e-10, atol=1e-10)
+        self.assertEqual(details["workers"], 2)
+
     def test_channels_windows_and_tiling(self):
         from local_contrast import contrast_map
 

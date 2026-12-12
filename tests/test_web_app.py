@@ -50,8 +50,11 @@ class WebAnalysisTests(unittest.TestCase):
         prefix = pack("<8I", 1024, 0, 0, 6, 0, 0, 2, 2)
         raw = prefix.ljust(1024, b"\0") + bytes.fromhex("AB 12 3C 00 FF F0")
         query = "geometry=auto&view=channel&number=1&black=0&white=4095"
-        self.assertTrue(json.loads(self.request(
-            f"/validate?{query}&size={len(raw)}&prefix={prefix.hex()}"))["ok"])
+        validation = json.loads(self.request(
+            f"/validate?{query}&size={len(raw)}&prefix={prefix.hex()}"))
+        self.assertTrue(validation["ok"])
+        self.assertIn("compute", validation)
+        self.assertIn("cpu_workers", validation["compute"])
         result = json.loads(self.request("/analyze?" + query, raw))
         self.assertEqual(result["encoding"], "RAW12")
         self.assertEqual((result["x"], result["y"], result["k"]), (2, 1, 2))
@@ -138,8 +141,10 @@ class WebAnalysisTests(unittest.TestCase):
                 self.request(result["base"] + layer)
             if method in CONTRASTS:
                 self.assertEqual(result["parameters"]["channels"], [1, 2, 3, 4])
+                self.assertEqual(result["parameters"]["compute_backend"], "cpu")
+                self.assertGreaterEqual(result["parameters"]["workers"], 1)
                 np.testing.assert_allclose(values, contrast_map(cube, method, inner=1, outer=5)[0])
-        for query in ("method=mad&outer=4", "method=madshape&bands=7", "method=unknown", "method=local_rx&outer=4", "method=local_rx&inner=9&outer=5",
+        for query in ("method=mad&outer=4", "method=madshape&bands=7", "method=mad&backend=unknown", "method=unknown", "method=local_rx&outer=4", "method=local_rx&inner=9&outer=5",
                       "method=sam&reference=pixel", "method=sam&reference=pixel&pixel_x=8&pixel_y=0",
                       "method=sam&reference=wrong", "method=local_rx&components=7"):
             with self.subTest(query=query), self.assertRaises(HTTPError) as invalid:

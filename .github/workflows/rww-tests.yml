@@ -1,6 +1,8 @@
 name: RWW regression tests
 
 on:
+  push:
+    branches: [feature/rww-web-app]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -23,7 +25,7 @@ jobs:
         run: python -m pip install "numpy>=1.26,<3" "pillow>=10,<12"
       - name: Python checks
         run: |
-          python -m compileall -q main.py web_app.py spatial_resampling.py
+          python -m compileall -q main.py web_app.py spatial_resampling.py compute_backend.py
           python -m unittest discover -s tests -p test_spatial_resampling.py
           python -m unittest discover -s tests -p test_spectral_methods.py
           python -m unittest discover -s tests -p test_mask_filters.py
