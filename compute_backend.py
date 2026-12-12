@@ -44,25 +44,48 @@ _CUPY_ERROR = None
 
 @lru_cache(maxsize=1)
 def cupy_module():
-    """Вернуть CuPy только если устройство и компиляция простого CUDA-ядра работают."""
+    """Вернуть CuPy, только если проходят CUDA-операции, используемые алгоритмами."""
     global _CUPY_ERROR
+    stage = "импорт CuPy"
     try:
         import cupy as cp
+        stage = "инициализация CUDA-устройства"
         if cp.cuda.runtime.getDeviceCount() < 1:
             _CUPY_ERROR = "CUDA-устройство не обнаружено"
             return None
         cp.cuda.Device(0).use()
-        # Одного getDeviceCount недостаточно: NVRTC может не находить заголовки.
-        # Пробная операция проверяет тот же JIT-путь, который нужен алгоритмам анализа.
-        probe = cp.asarray([1.0, 2.0], dtype=cp.float32)
-        result = probe + cp.float32(1.0)
+
+        # Проверяем не только сложение, но и операции реального GPU-пути:
+        # symmetric pad, integral image, sliding windows, median и MAD.
+        stage = "создание массива и поэлементная операция"
+        probe = cp.arange(25, dtype=cp.float64).reshape(5, 5)
+        probe = probe + cp.float64(1.0)
+
+        stage = "симметричное дополнение границ"
+        padded = cp.pad(probe, 1, mode="symmetric")
+
+        stage = "интегральное изображение"
+        integral = cp.pad(padded, ((1, 0), (1, 0)))
+        cp.cumsum(integral, axis=0, out=integral)
+        cp.cumsum(integral, axis=1, out=integral)
+
+        stage = "скользящие окна и медиана/MAD"
+        windows = cp.lib.stride_tricks.sliding_window_view(padded, (3, 3))
+        samples = cp.ascontiguousarray(windows.reshape((-1, 9)))
+        center = cp.median(samples, axis=-1)
+        samples -= center[:, None]
+        cp.abs(samples, out=samples)
+        mad = cp.median(samples, axis=-1)
+
+        stage = "синхронизация и чтение результата"
         cp.cuda.get_current_stream().synchronize()
-        if tuple(float(value) for value in cp.asnumpy(result)) != (2.0, 3.0):
-            raise RuntimeError("Пробная операция CUDA вернула неверный результат")
+        result = cp.asnumpy(mad)
+        if result.shape != (25,) or not all(value == value for value in result):
+            raise RuntimeError("Пробное CUDA-ядро вернуло неверный результат")
         _CUPY_ERROR = None
         return cp
     except Exception as error:
-        _CUPY_ERROR = f"{type(error).__name__}: {error}"[:500]
+        _CUPY_ERROR = f"{stage}: {type(error).__name__}: {error}"[:500]
         return None
 
 
