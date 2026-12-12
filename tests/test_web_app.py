@@ -18,6 +18,7 @@ import numpy as np
 from PIL import Image
 
 from web_app import Handler
+from local_contrast import CONTRASTS, CONTROLS, METHODS, contrast_map
 
 
 class WebAnalysisTests(unittest.TestCase):
@@ -123,9 +124,9 @@ class WebAnalysisTests(unittest.TestCase):
             with Image.open(io.BytesIO(self.request(result["base"] + layer))) as image:
                 self.assertEqual(image.size, (5, 1))
 
-    def test_local_rx_and_sam_local_http(self):
+    def test_local_methods_http(self):
         cube = np.random.default_rng(7).integers(1, 256, (7, 8, 4), dtype=np.uint8)
-        for method in ("local_rx", "sam"):
+        for method in ("local_rx", "sam", *CONTRASTS):
             result = json.loads(self.request(f"/analyze?x=8&k=4&header=0&method={method}&inner=1&outer=5", cube.transpose(0, 2, 1).tobytes()))
             self.assertEqual(result["method"], method)
             self.assertEqual(result["parameters"]["outer"], 5)
@@ -133,8 +134,12 @@ class WebAnalysisTests(unittest.TestCase):
                 values = np.load(io.BytesIO(bundle.read(method + "/distance_map.npy")))
                 self.assertTrue(np.isfinite(values).all())
                 self.assertEqual(values.shape, (7, 8))
-            self.request(result["base"] + result["layers"]["distance"])
-        for query in ("method=unknown", "method=local_rx&outer=4", "method=local_rx&inner=9&outer=5",
+            for layer in result["layers"].values():
+                self.request(result["base"] + layer)
+            if method in CONTRASTS:
+                self.assertEqual(result["parameters"]["channels"], [1, 2, 3, 4])
+                np.testing.assert_allclose(values, contrast_map(cube, method, inner=1, outer=5)[0])
+        for query in ("method=mad&outer=4", "method=madshape&bands=7", "method=unknown", "method=local_rx&outer=4", "method=local_rx&inner=9&outer=5",
                       "method=sam&reference=pixel", "method=sam&reference=pixel&pixel_x=8&pixel_y=0",
                       "method=sam&reference=wrong", "method=local_rx&components=7"):
             with self.subTest(query=query), self.assertRaises(HTTPError) as invalid:
@@ -223,7 +228,7 @@ class WebAnalysisTests(unittest.TestCase):
     def test_threshold_changes_reuse_score_maps_for_every_method(self):
         cube = np.random.default_rng(42).integers(1, 256, (7, 8, 4), dtype=np.uint8)
         cube[0, 0] = 0
-        for method in ("global_rx", "local_rx", "sam"):
+        for method in METHODS:
             query = f"/analyze?x=8&k=4&header=0&method={method}&inner=1&outer=5&reference=pixel&pixel_x=1&pixel_y=1"
             result = json.loads(self.request(query, cube.transpose(0, 2, 1).tobytes()))
             math_name = "mahalanobis" if method == "global_rx" else method
@@ -317,7 +322,7 @@ class WebAnalysisTests(unittest.TestCase):
                 cov = np.cov(samples.T)
                 delta = samples - mean
                 expected_global = np.sum((delta @ np.linalg.pinv(cov)) * delta, axis=1).reshape(3, 5)
-                for method in ("global_rx", "local_rx", "sam"):
+                for method in METHODS:
                     result = json.loads(self.request("/analyze?" + query + "&method=" + method +
                         "&reference=pixel&pixel_x=4&pixel_y=2&inner=1&outer=3&components=0", raw))
                     self.assertEqual((result["y"], result["x"], result["k"]), preview.shape)
@@ -332,6 +337,8 @@ class WebAnalysisTests(unittest.TestCase):
                             target = np.load(io.BytesIO(bundle.read("sam/reference_spectrum.npy")))
                             np.testing.assert_array_equal(target, preview[2, 4])
                             expected = spectral_angle_map(preview, "pixel", pixel=(4, 2))
+                        elif method in CONTRASTS or method in CONTROLS:
+                            expected, _ = contrast_map(preview, method, inner=1, outer=3)
                         elif method == "local_rx":
                             expected, _ = local_rx_map(preview, mean, cov, inner=1, outer=3, components=0)
                         else:

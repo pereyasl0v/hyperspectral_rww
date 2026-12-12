@@ -433,6 +433,8 @@ details.info { position: relative; flex-shrink: 0; margin: 0 }
 #tools[data-roomy=true] .spatial-preview { margin-top: 0 }
 #tools[data-roomy=true] #analysis-controls { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 4px 12px; align-items: start }
 #tools[data-roomy=true] #method-controls { grid-column: 1; grid-row: 1 }
+#contrast-preset { margin-top: 6px; font-size: 12px; white-space: normal }
+#tools[data-roomy=true] #contrast-bands-controls,
 #tools[data-roomy=true] #sam-controls, #tools[data-roomy=true] #rx-controls { grid-column: 2; grid-row: 1 }
 #tools[data-roomy=true] #local-controls { grid-column: 1/-1; grid-row: 2 }
 #tools[data-roomy=true] #geometry-filters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); column-gap: 12px }
@@ -446,7 +448,7 @@ details.info { position: relative; flex-shrink: 0; margin: 0 }
   #tools[data-roomy=true] .spatial-scroll { overflow: visible }
 }
 
-#tools[data-roomy=true] #analysis-controls:has(#sam-controls[hidden]):has(#rx-controls[hidden]) #method-controls { grid-column: 1/-1 }
+#tools[data-roomy=true] #analysis-controls:has(#sam-controls[hidden]):has(#rx-controls[hidden]):has(#contrast-bands-controls[hidden]) #method-controls { grid-column: 1/-1 }
 #tools[data-roomy=true] #geometry-form .panel-scroll:has(#manual[hidden]) #file-profile { grid-column: 1/-1 }
 
 /* Единая строка управления: без шапки приложения и отдельной строки имени файла. */

@@ -15,7 +15,8 @@ from mahalanobis.image_saver import save_anomaly_overlay, save_distance_map, sav
 from mahalanobis.mean_spectrum import calculate_mean_spectrum
 from mahalanobis.overlay import highlight_anomalies
 from rww_reader import RWWConfig, read_rww
-from spectral_methods import local_rx_map, spectral_angle_map, validate_windows
+from spectral_methods import local_rx_map, spectral_angle_map
+from local_contrast import CONTRASTS, CONTROLS, contrast_map, uses_window, validate_method
 from spatial_resampling import resample_cube
 from visualization.image_saver import save_grayscale_image
 from visualization.rgb_builder import build_rgb_image
@@ -43,16 +44,13 @@ def analyze_rww(path: Path, output: Path, config: RWWConfig | None = None, *,
                 anomaly: float = ANOMALY_PERCENTILE,
                 preview: tuple[int, int, int] | None = None,
                 method: str = "global_rx", inner: int = 5, outer: int = 21,
-                components: int = 8, reference: str = "local",
+                components: int = 8, bands: int = 12, reference: str = "local",
                 pixel: tuple[int, int] | None = None,
                 spatial: tuple[float, float, float, float] | None = None) -> dict:
     """Рассчитать изображения и массивы в указанном каталоге."""
     if not 0 <= lower < upper <= 100 or not 0 < anomaly < 100:
         raise ValueError("Проверьте границы процентилей")
-    if method not in ("global_rx", "local_rx", "sam"):
-        raise ValueError("Неизвестный метод анализа")
-    if method == "local_rx" or (method == "sam" and reference == "local"):
-        validate_windows(inner, outer)
+    validate_method(method, reference, inner, outer, bands)
     cube = load_rww_cube(path, config)
     spatial_metadata = None
     if spatial is not None:
@@ -92,7 +90,12 @@ def analyze_rww(path: Path, output: Path, config: RWWConfig | None = None, *,
         parameters["spatial"] = spatial_metadata
         (output / "spatial.json").write_text(json.dumps(spatial_metadata, ensure_ascii=False, indent=2), encoding="utf-8")
     np.save(math_dir / "mean_spectrum.npy", spectrum)
-    if method == "sam":
+    if method in CONTRASTS or method in CONTROLS:
+        distance, details = contrast_map(cube, method, inner=inner, outer=outer, bands=bands)
+        parameters.update(details)
+        label = (f"{CONTRASTS[method]} · каналов {len(details['channels'])}" if method in CONTRASTS
+                 else f"{CONTROLS[method]} · контроль")
+    elif method == "sam":
         distance = spectral_angle_map(cube, reference, pixel=pixel, inner=inner, outer=outer)
         parameters.update(reference=reference, unit="rad")
         if reference == "pixel":
@@ -113,7 +116,7 @@ def analyze_rww(path: Path, output: Path, config: RWWConfig | None = None, *,
         else:
             distance = calculate_mahalanobis_distance_map(cube, spectrum, covariance, block_size=block)
             label = "Квадрат расстояния Махаланобиса"
-    if method == "local_rx" or (method == "sam" and reference == "local"):
+    if uses_window(method, reference):
         parameters.update(inner=inner, outer=outer)
         if spatial_metadata is not None:
             gsd = spatial_metadata['target_gsd_m']

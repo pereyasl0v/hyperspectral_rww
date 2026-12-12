@@ -10,6 +10,46 @@ const derived = {
   sam_distance: "sam/score.png", sam_mask: "sam/anomalies.png",
   filtered: "filtered/anomalies.png", local_rx_filtered: "filtered/anomalies.png", sam_filtered: "filtered/anomalies.png",
 };
+const resultMethods = [["global", "global_rx"], ["local", "local_rx"], ["sam", "sam"]];
+const localContrasts = new Set();
+const methodNotes = {
+  mad: "MAD — медианное абсолютное отклонение. Разность с медианой фона делится на устойчивую оценку разброса канала. Вклад каждого канала ограничен сверху значением 8.",
+  madshape: "MAD формы сравнивает спектры после деления каждого на сумму модулей выбранных каналов. Это уменьшает влияние общей яркости.",
+  brightness: "Модуль разности средней яркости пикселя и средней яркости фона.",
+  l1: "Для каждого канала берётся модуль разности с локальным средним, затем результат усредняется по каналам.",
+  shape: "Средняя разность по модулю после нормировки каждого спектра по сумме модулей каналов.",
+  alternate: "Поочерёдно берём пиксели из списков MAD и MAD формы, пропуская повторы. Большее значение означает более раннюю позицию в очереди.",
+  raster: "Контроль без спектрального анализа. Первыми идут пиксели верхних строк слева направо. Маска показывает начало очереди.",
+  random: "Контроль без спектрального анализа. Порядок случайный с фиксированным начальным значением 20261212. Маска показывает начало очереди.",
+};
+// Поддерживаем один список названий для анализа, слоёв и фильтрации.
+for (const option of document.querySelectorAll("#analysis-method option[data-extra]")) {
+  const method = option.value, title = option.textContent;
+  if (option.dataset.extra === "contrast") localContrasts.add(method);
+  resultMethods.push([method, method]);
+  const group = document.createElement("optgroup");
+  group.label = title;
+  for (const [kind, suffix, prefix, path] of [
+    ["score", "distance", "Карта", method + "/score.png"],
+    ["mask", "mask", "Маска", method + "/anomalies.png"],
+    ["filtered", "filtered", "После фильтров", "filtered/anomalies.png"],
+  ]) {
+    const value = method + "_" + suffix;
+    derived[value] = path;
+    const layer = new Option(prefix + " · " + title, value);
+    layer.id = "result-" + method + "-" + kind;
+    layer.disabled = true;
+    group.appendChild(layer);
+  }
+  byId("result-view").appendChild(group);
+  const mask = new Option(title, method);
+  mask.id = "mask-option-" + method;
+  mask.disabled = true;
+  byId("mask-method").appendChild(mask);
+}
+function usesWindow(method, reference) {
+  return localContrasts.has(method) || method === "local_rx" || (method === "sam" && reference === "local");
+}
 let active, generation = 0, selection;
 let layerRequest = 0, overlayRequest = 0, spectrumRequest = 0, timer;
 let pixelSpectrum = null;
@@ -127,32 +167,35 @@ function reset() {
 }
 function syncAnalysisControls() {
   const method = byId("analysis-method").value;
-  const sam = method === "sam", local = method === "local_rx" || (sam && byId("sam-reference").value === "local");
+  const sam = method === "sam", local = usesWindow(method, byId("sam-reference").value);
   const pixel = sam && byId("sam-reference").value === "pixel";
   byId("sam-controls").hidden = !sam;
   byId("local-controls").hidden = !local;
+  byId("contrast-bands-controls").hidden = !localContrasts.has(method);
   byId("rx-controls").hidden = method !== "local_rx";
   byId("sam-pixel").hidden = !pixel;
   byId("sam-pixel").textContent = active?.spectrumPending ? "Чтение спектра…" : pixelSpectrum
     ? "X " + pixelSpectrum.x + " · Y " + pixelSpectrum.y : "Выберите пиксель на снимке";
   byId("analyze").disabled = !active?.visible || active.analyzing || active.filtering || active.spatialPending || (pixel && (!pixelSpectrum || active.spectrumPending));
-  byId("method-note").textContent = method === "local_rx"
+  byId("method-note").textContent = methodNotes[method] ?? (method === "local_rx"
     ? "RX сравнивает пиксель с фоном в квадратном окне, исключая центральную зону. У границ окно обрезается. PCA сохраняет компоненты с наибольшей дисперсией. Ковариация регуляризуется с коэффициентом 0,01. Все каналы требуют больше времени."
     : sam ? "SAM сравнивает форму спектров. Угол дан в радианах. Больший угол означает большее отличие от эталона. Маска выделяет отличающиеся спектры. Нулевые спектры исключаются. Координаты эталона отсчитываются от нуля."
-    : "Махаланобис оценивает отклонение от фона всего снимка по численным отсчётам активного куба.";
+    : "Махаланобис оценивает отклонение от фона всего снимка по численным отсчётам активного куба.");
+  if (localContrasts.has(method)) byId("method-note").textContent +=
+    " Фон берётся между двумя квадратами. На границах используется симметричное продолжение. На больших снимках расчёт по всем каналам может занять много времени.";
   if (active?.spatial) byId("method-note").textContent += " Активный GSD: " +
     formatSpatial(active.spatial.target_gsd_m) + " м/пикс. Стороны окон в метрах равны числу пикселей × GSD. Проверьте размер фона и зоны исключения.";
   syncMaskControls();
 }
 function layerMethod(layer) {
-  return layer.startsWith("sam_") ? "sam" : layer.startsWith("local_rx_") ? "local_rx" : "global_rx";
+  return resultMethods.find(([, method]) => layer.startsWith(method + "_"))?.[1] ?? "global_rx";
 }
 function analysisForLayer(layer) {
   const method = layerMethod(layer);
   return layer === "mean" ? active.analysis : active.analyses?.[method];
 }
 function syncResults() {
-  for (const [prefix, method] of [["global", "global_rx"], ["local", "local_rx"], ["sam", "sam"]]) {
+  for (const [prefix, method] of resultMethods) {
     byId("result-" + prefix + "-score").disabled = byId("result-" + prefix + "-mask").disabled = !active?.analyses?.[method];
     byId("result-" + prefix + "-filtered").disabled = !active?.analyses?.[method]?.filtered;
     byId("mask-option-" + prefix).disabled = !active?.analyses?.[method];
@@ -698,7 +741,8 @@ async function analyze() {
     const reference = byId("sam-reference").value;
     params.set("method", method);
     params.set("reference", reference);
-    if (method === "local_rx" || (method === "sam" && reference === "local")) {
+    if (localContrasts.has(method)) params.set("bands", byId("contrast-bands").value);
+    if (usesWindow(method, reference)) {
       const inner = byId("inner-window").valueAsNumber, outer = byId("outer-window").valueAsNumber;
       if (!(Number.isInteger(inner) && Number.isInteger(outer) && inner >= 1 && inner < outer && outer <= 101 && inner % 2 && outer % 2))
         throw Error("Окна должны быть нечётными: исключение меньше фона, фон не больше 101 пикс.");
@@ -789,6 +833,12 @@ byId("geometry-form").onsubmit = e => {
   openFile(file, title, ++generation);
 };
 byId("analyze").onclick = analyze;
+byId("contrast-preset").onclick = () => {
+  byId("contrast-bands").value = "12";
+  byId("inner-window").value = "3";
+  byId("outer-window").value = "11";
+  syncPhysicalScale();
+};
 byId("analysis-method").onchange = byId("sam-reference").onchange = syncAnalysisControls;
 for (const id of ["inner-window","outer-window","filter-min-area","filter-max-area"]) byId(id).oninput = syncPhysicalScale;
 byId("mode-channel").onclick = () => { selectedLayer = "channel"; render(); };

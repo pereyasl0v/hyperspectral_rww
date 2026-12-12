@@ -134,7 +134,25 @@
       <p class="panel-context note" id="analysis-context">Откройте RWW-файл для анализа.</p>
       <fieldset id="analysis-controls" disabled>
         <div id="method-controls"><label for="analysis-method">Метод</label>
-        <select id="analysis-method"><option value="global_rx">Махаланобис</option><option value="local_rx">Локальный RX</option><option value="sam">Спектральный угол SAM</option></select></div>
+        <select id="analysis-method"><option value="global_rx">Махаланобис</option><option value="local_rx">Локальный RX</option><option value="sam">Спектральный угол SAM</option>
+          <optgroup label="Локальный контраст">
+            <option value="mad" data-extra="contrast">Медианный контраст MAD</option>
+            <option value="madshape" data-extra="contrast">MAD формы спектра</option>
+            <option value="brightness" data-extra="contrast">Контраст яркости</option>
+            <option value="l1" data-extra="contrast">Средняя разность по модулю</option>
+            <option value="shape" data-extra="contrast">Разность формы спектра</option>
+            <option value="alternate" data-extra="contrast">Две очереди MAD</option>
+          </optgroup>
+          <optgroup label="Контроль без анализа спектра">
+            <option value="raster" data-extra="control">Построчная очередь</option>
+            <option value="random" data-extra="control">Случайная очередь</option>
+          </optgroup>
+        </select></div>
+        <div id="contrast-bands-controls" hidden>
+          <label for="contrast-bands">Каналы для расчёта</label>
+          <select id="contrast-bands"><option value="12">До 12 равномерно</option><option value="0">Все каналы</option></select>
+          <button type="button" class="wide" id="contrast-preset">Окна 11 и 3 · до 12 каналов</button>
+        </div>
         <div id="sam-controls" hidden>
           <label for="sam-reference">Сравнить с</label>
           <select id="sam-reference"><option value="local">Локальный фон</option><option value="mean">Средний спектр снимка</option><option value="pixel">Выбранный пиксель</option></select>
@@ -159,7 +177,7 @@
     <section class="panel mask-panel" id="mask-settings" role="tabpanel" aria-labelledby="tab-mask" hidden>
       <div class="section-heading"><h2>Маска отклонений</h2>
         <details class="info"><summary aria-label="Справка по фильтрации" title="Справка по фильтрации">i</summary><div class="info-body">
-          <p id="threshold-note">Маска выделяет значения строго выше выбранного процентиля. При изменении порога используется готовая карта SAM/RX. Ползунок обновляет маску после отпускания, число — после подтверждения ввода. Процентиль не задаёт вероятность обнаружения объекта.</p>
+          <p id="threshold-note">Маска выделяет значения строго выше выбранного процентиля. При изменении порога используется готовая карта выбранного метода. Ползунок обновляет маску после отпускания, число — после подтверждения ввода. Процентиль не задаёт вероятность обнаружения объекта.</p>
           <div id="mask-filter-info" hidden><p>Замыкание соединяет разрывы квадратом со стороной 2r + 1. Затем проверяются размеры и форма связных областей. Каждый запуск начинается с карты значений и текущего порога.</p>
           <p>Площадь — число пикселей. Длина — большая сторона обрамляющего прямоугольника. Вытянутость — отношение главных осей по моментам пикселей. Заполненность — доля выделенных пикселей внутри прямоугольника, зависит от поворота области.</p>
           <p id="spatial-mask-note">Площади и длины заданы в пикселях активного куба.</p><p>Пустые верхние границы отключают ограничения. При 8-связности учитываются соседи по диагонали. Сброс фильтров сохраняет порог.</p></div>

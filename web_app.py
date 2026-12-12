@@ -26,7 +26,9 @@ from mahalanobis.image_saver import save_mask_layer
 from visualization.rgb_image_saver import save_rgb_image
 from rww_reader import RWWConfig, detect_config
 from visualization.rgb_builder import rgb_indices
-from spectral_methods import validate_windows
+from local_contrast import METHODS, validate_method
+
+SCORE_DIRS = "|".join(re.escape(m) for m in METHODS if m != "global_rx")
 
 ASSETS = Path(__file__).with_name("web")
 MAX_UPLOAD = 256 * 1024**2
@@ -51,17 +53,15 @@ def read_parameters(query, size, prefix=b""):
         anomaly = float(args.get("anomaly", [ANOMALY_PERCENTILE])[0])
         inner = int(args.get("inner", [5])[0])
         outer = int(args.get("outer", [21])[0])
+        bands = int(args.get("bands", [12])[0])
         components = int(args.get("components", [8])[0])
     except ValueError:
         raise ValueError("Параметры должны быть числами") from None
     method = args.get("method", ["global_rx"])[0]
     reference = args.get("reference", ["local"])[0]
-    if method not in ("global_rx", "local_rx", "sam"):
-        raise ValueError("Неизвестный метод анализа")
+    validate_method(method, reference, inner, outer, bands)
     if reference not in ("local", "mean", "pixel") or components not in (0, 8, 16):
         raise ValueError("Проверьте эталон SAM и число компонент RX")
-    if method == "local_rx" or (method == "sam" and reference == "local"):
-        validate_windows(inner, outer)
     pixel = None
     if method == "sam" and reference == "pixel":
         try:
@@ -128,7 +128,7 @@ def read_parameters(query, size, prefix=b""):
         preview = (97, 89, 163)
     params = dict(lower=lower, upper=upper, anomaly=anomaly, preview=preview,
                   method=method, inner=inner, outer=outer, components=components,
-                  reference=reference, pixel=pixel)
+                  reference=reference, pixel=pixel, bands=bands)
     if spatial is not None:
         params["spatial"] = spatial
     return config, params
@@ -210,7 +210,12 @@ class Handler(BaseHTTPRequestHandler):
         if path in STATIC:
             name, mime = STATIC[path]
             return self.file(ASSETS / name, mime)
-        match = re.fullmatch(r"/results/([0-9a-f]{32})/(archive\.zip|visualization/(?:rgb|preview|mean_spectrum|channels/channel_\d{2,3})\.png|mahalanobis/(?:mahalanobis_(?:distance|anomalies_red)|mask)\.png|(?:local_rx|sam)/(?:score|anomalies|mask)\.png|filtered/(?:threshold_anomalies|anomalies|threshold_mask|mask)\.png)", path)
+        match = re.fullmatch(
+            r"/results/([0-9a-f]{32})/(archive\.zip|"
+            r"visualization/(?:rgb|preview|mean_spectrum|channels/channel_\d{2,3})\.png|"
+            r"mahalanobis/(?:mahalanobis_(?:distance|anomalies_red)|mask)\.png|"
+            rf"(?:{SCORE_DIRS})/(?:score|anomalies|mask)\.png|"
+            r"filtered/(?:threshold_anomalies|anomalies|threshold_mask|mask)\.png)", path)
         if not match:
             return self.send_error(404)
         key, name = match.groups()

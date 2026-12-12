@@ -218,7 +218,7 @@ test("pixel spectrum updates and expansion do not redraw or reset the image", as
   assert.equal(draws,1);
 });
 
-test("analysis sends SAM and local RX parameters only on demand and preserves the viewport", async () => {
+test("analysis sends method-specific parameters and restores layers for local methods and control queues", async () => {
   const elements = new Map(), draws = [], calls = [], loaded = [], overlays = [], backgrounds = [];
   const labels = {distance:"Махаланобис",mask:"Маска · Махаланобис",sam_distance:"SAM · угол, рад",sam_mask:"Маска отличий · SAM",local_rx_mask:"Маска · локальный RX"};
   const get = id => {
@@ -242,8 +242,18 @@ test("analysis sends SAM and local RX parameters only on demand and preserves th
   class Image {
     set src(value){loaded.push(value); this.onload();}
   }
+  const html = fs.readFileSync(path.join(__dirname, "../web/index.html"), "utf8");
+  const extra = Array.from(html.matchAll(/<option value="(\w+)" data-extra="(\w+)">([^<]+)</g),
+    ([,value,kind,textContent]) => ({value, dataset:{extra:kind}, textContent}));
+  assert.equal(extra.length, 8);
   const ctx = vm.createContext({
-    document:{getElementById:get,createElementNS:()=>get("svg-"+Math.random()),querySelectorAll:()=>[],addEventListener(){}},
+    Option: class {
+      constructor(text, value) { this.textContent=text; this.value=value; }
+      set id(name) { elements.set(name,this); }
+    },
+    document:{getElementById:get,createElementNS:()=>get("svg-"+Math.random()),
+      createElement:()=>get("group-"+Math.random()),
+      querySelectorAll:selector=>selector==="#analysis-method option[data-extra]" ? extra : [],addEventListener(){}},
     window:{addEventListener(){},matchMedia:()=>({matches:false,addEventListener(){}})},
     createViewport:({onSelect})=>{select=onSelect;return {clear(){},setImage:(image,reset,mask)=>{draws.push(reset);backgrounds.push({image,mask});},setOverlay:mask=>overlays.push(mask)};},
     Worker,Image,ImageData:class {},AbortController,URLSearchParams,setTimeout,clearTimeout,
@@ -505,4 +515,29 @@ test("analysis sends SAM and local RX parameters only on demand and preserves th
   await get("analyze").onclick();
   params=new URLSearchParams(calls.at(-1).url.split("?")[1]);
   assert.equal(params.has("spatial_gsd"),false);
+  assert.equal(get("result-view").children.length,extra.length);
+  assert.equal(get("mask-method").children.length,extra.length);
+  for (const {value, dataset} of extra) {
+    get("analysis-method").value=value;
+    get("analysis-method").onchange();
+    const local=dataset.extra==="contrast";
+    assert.equal(get("contrast-bands-controls").hidden,!local);
+    assert.equal(get("local-controls").hidden,!local);
+    assert.equal(get("sam-controls").hidden,true);
+    assert.equal(get("rx-controls").hidden,true);
+    if(local) get("contrast-preset").onclick();
+    await get("analyze").onclick();
+    params=new URLSearchParams(calls.at(-1).url.split("?")[1]);
+    assert.equal(params.get("method"),value);
+    assert.equal(params.get("bands"),local ? "12" : null);
+    assert.equal(params.get("outer"),local ? "11" : null);
+    assert.equal(params.get("inner"),local ? "3" : null);
+    assert.equal(get("result-"+value+"-score").disabled,false);
+    assert.equal(get("mask-option-"+value).disabled,false);
+    assert.ok(loaded.at(-1).endsWith("/"+value+"/score.png"));
+    get("result-view").value=value+"_mask";
+    get("result-view").onchange({target:get("result-view")});
+    assert.equal(get("mask-method").value,value);
+    assert.ok(loaded.at(-1).endsWith("/"+value+"/mask.png"));
+  }
 });

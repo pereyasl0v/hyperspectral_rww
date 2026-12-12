@@ -97,3 +97,72 @@ class SpectralMethodsTests(unittest.TestCase):
             delta = sample - target
             self.assertAlmostEqual(sam[y, x], expected_sam, places=10)
             self.assertAlmostEqual(rx[y, x], delta @ np.linalg.solve(regularized, delta), places=8)
+
+
+class LocalContrastTests(unittest.TestCase):
+    def test_explicit_symmetric_rings(self):
+        from local_contrast import contrast_map
+
+        cube = np.random.default_rng(42).integers(1, 200, (9, 10, 4), dtype=np.uint8)
+        cube[2, 4] = 0
+        for method in ("brightness", "l1", "shape", "mad", "madshape"):
+            with self.subTest(method=method):
+                result, info = contrast_map(cube, method, inner=3, outer=7)
+                samples = cube.astype(float)
+                if method in ("shape", "madshape"):
+                    samples /= np.maximum(np.abs(samples).sum(axis=-1, keepdims=True), 1e-12)
+                floor = np.maximum(1e-10, np.median(np.abs(np.diff(samples, axis=1)), axis=(0, 1)) / .95387255)
+                padded = np.pad(samples, ((3, 3), (3, 3), (0, 0)), mode="symmetric")
+                self.assertEqual(info["channels"], [1, 2, 3, 4])
+                for y, x in [(0, 0), (8, 9), (2, 4), (5, 6)]:
+                    bg = np.array([padded[y+i, x+j] for i in range(7) for j in range(7)
+                                   if max(abs(i-3), abs(j-3)) > 1])
+                    sample = samples[y, x]
+                    if method == "brightness":
+                        expected = abs(sample.mean() - bg.mean())
+                    elif method in ("l1", "shape"):
+                        expected = np.abs(sample - bg.mean(axis=0)).mean()
+                    else:
+                        m = np.median(bg, axis=0)
+                        d = np.median(np.abs(bg - m), axis=0)
+                        expected = np.minimum(8, np.abs(sample-m) / np.maximum(1.4826*d, floor)).mean()
+                    self.assertAlmostEqual(result[y, x], expected, places=10)
+
+    def test_constant_spectra_and_scale(self):
+        from local_contrast import contrast_map
+
+        cube = np.full((10, 10, 3), 7, dtype=np.uint16)
+        for method in ("brightness", "l1", "shape", "mad", "madshape"):
+            np.testing.assert_array_equal(contrast_map(cube, method)[0], 0)
+        cube[5, 5] *= 3
+        self.assertEqual(contrast_map(cube, "mad")[0][5, 5], 8)
+        np.testing.assert_array_equal(contrast_map(cube, "madshape")[0], 0)
+        for n in (1, 3):
+            values, _ = contrast_map(np.zeros((4, n, 3)), "madshape")
+            np.testing.assert_array_equal(values, 0)
+
+    def test_channels_windows_and_tiling(self):
+        from local_contrast import contrast_map
+
+        cube = np.random.default_rng(8).random((98, 97, 13))
+        values, params = contrast_map(cube, "mad")
+        self.assertEqual(params["channels"], [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13])
+        selected = cube[..., np.array(params["channels"]) - 1]
+        np.testing.assert_array_equal(values, contrast_map(selected, "mad", bands=0)[0])
+        self.assertEqual(len(contrast_map(cube, "l1", bands=0)[1]["channels"]), 13)
+        for opts in (dict(inner=2), dict(outer=3), dict(bands=5)):
+            with self.assertRaises(ValueError):
+                contrast_map(cube, "mad", **opts)
+
+    def test_queues(self):
+        from local_contrast import contrast_map
+
+        cube = np.random.default_rng(80).random((7, 8, 5))
+
+        def order(name):
+            return np.argsort(-contrast_map(cube, name)[0].ravel(), kind="stable")
+
+        expected = list(dict.fromkeys(i for pair in zip(order("mad"), order("madshape")) for i in pair))
+        np.testing.assert_array_equal(order("alternate"), expected)
+        np.testing.assert_array_equal(order("raster"), np.arange(56))
+        np.testing.assert_array_equal(order("random"), np.random.default_rng(20261212).permutation(56))
