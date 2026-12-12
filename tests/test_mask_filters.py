@@ -92,3 +92,14 @@ class MaskFilterTests(unittest.TestCase):
                          {"min_extent":1.1}, {"max_elongation":float("nan")}, {"connectivity":6}):
             with self.subTest(settings=settings), self.assertRaises(ValueError):
                 MaskFilterConfig(**settings)
+
+    def test_label_mask_components_respects_connectivity(self):
+        from mask_filters import label_mask_components
+
+        mask = np.eye(4, dtype=bool)
+        four = label_mask_components(mask, connectivity=4)
+        eight = label_mask_components(mask, connectivity=8)
+        self.assertEqual(len(np.unique(four[four > 0])), 4)
+        self.assertEqual(len(np.unique(eight[eight > 0])), 1)
+        np.testing.assert_array_equal(four > 0, mask)
+        np.testing.assert_array_equal(eight > 0, mask)

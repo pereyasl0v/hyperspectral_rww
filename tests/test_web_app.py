@@ -25,7 +25,8 @@ class WebAnalysisTests(unittest.TestCase):
     def setUp(self):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, root=Path(directory.name)))
+        self.root = Path(directory.name)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, root=self.root))
         self.addCleanup(server.server_close)
         Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.shutdown)
@@ -103,7 +104,8 @@ class WebAnalysisTests(unittest.TestCase):
                         self.assertEqual(image.size, (7, 5))
 
     def test_page_and_removed_demo(self):
-        for path in ("/", "/app.css", "/app.js", "/preview.js", "/viewport.js"):
+        for path in ("/", "/app.css", "/app.js", "/preview.js", "/viewport.js",
+                     "/ground-viewer", "/ground-viewer.css", "/ground-viewer.js"):
             self.assertTrue(self.request(path))
         for path, body in (("/demo.rww", None), ("/demo", b"")):
             with self.assertRaises(HTTPError) as removed:
@@ -208,6 +210,44 @@ class WebAnalysisTests(unittest.TestCase):
             self.assertEqual(reset["summary"]["components_after"], 3)
             self.assertEqual(self.request(result["base"] + reset["image"]), original_png)
         self.assertEqual(self.request(result["base"] + result["layers"]["mask"]), original_png)
+
+    def test_downlink_export_and_ground_viewer_use_only_transmitted_package(self):
+        rng = np.random.default_rng(2026)
+        cube = rng.integers(10, 90, (12, 14, 5), dtype=np.uint8)
+        cube[4:7, 6:9] = np.array([250, 2, 245, 5, 230], dtype=np.uint8)
+        raw = b"RWW!" + cube.transpose(0, 2, 1).tobytes()
+        result = json.loads(self.request("/analyze?x=14&k=5&header=4&anomaly=80", raw))
+        key = result["base"].split("/")[2]
+        self.assertTrue((self.root / key / "input.rww").is_file())
+
+        exported = json.loads(self.request(f"/downlink-export?result={key}&margin=3", b""))
+        self.assertGreater(exported["mask_pixels"], 0)
+        self.assertGreater(exported["candidate_count"], 0)
+        self.assertEqual(exported["spectral_channels"], 5)
+        self.assertGreater(exported["package_bytes"], 0)
+        archive_data = self.request(exported["download_url"])
+        with ZipFile(io.BytesIO(archive_data)) as archive:
+            names = set(archive.namelist())
+            self.assertIn("manifest.json", names)
+            self.assertIn("spectra.npz", names)
+            self.assertIn("mask.bin", names)
+            self.assertNotIn("input.rww", names)
+            manifest = json.loads(archive.read("manifest.json"))
+            self.assertEqual(manifest["detection"]["method"], "global_rx")
+            self.assertEqual(manifest["scene"]["spectral_channels"], 5)
+
+        received = json.loads(self.request("/ground-viewer/open", archive_data))
+        self.assertEqual(received["manifest"]["schema"], "hyperspectral-rww-downlink/1.0")
+        self.assertEqual(len(received["candidates"]), exported["candidate_count"])
+        for name in ("quicklook", "mask", "overlay"):
+            image = self.request(received["assets"][name])
+            with Image.open(io.BytesIO(image)) as opened:
+                self.assertEqual(opened.size, (14, 12))
+        candidate_id = received["candidates"][0]["candidate_id"]
+        spectrum = json.loads(self.request(received["candidate_spectrum_base"] + str(candidate_id)))
+        self.assertEqual(spectrum["candidate_id"], candidate_id)
+        self.assertEqual(len(spectrum["object_mean_spectrum"]), 5)
+        self.assertEqual(len(spectrum["background_mean_spectrum"]), 5)
 
     def test_mask_filter_validation_and_missing_result(self):
         cube = np.random.default_rng(42).integers(1, 256, (6, 8, 4), dtype=np.uint8)

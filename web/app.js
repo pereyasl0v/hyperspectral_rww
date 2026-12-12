@@ -161,6 +161,7 @@ function reset() {
   byId("analysis-status").textContent = "";
   byId("file-info").textContent = "";
   byId("mask-status").textContent = "";
+  resetDownlink();
   loadMaskSettings(null);
   showStatus("");
   syncAnalysisControls();
@@ -239,6 +240,40 @@ function loadMaskSettings(output) {
     " · областей: " + summary.components_before.toLocaleString("ru-RU") + " → " + summary.components_after.toLocaleString("ru-RU") : "";
   syncMaskControls();
 }
+function resetDownlink() {
+  byId("downlink-controls").disabled = true;
+  byId("downlink-export").disabled = true;
+  byId("downlink-download").hidden = true;
+  byId("downlink-summary").hidden = true;
+  byId("downlink-status").textContent = "";
+  byId("downlink-context").textContent = "Сначала выполните анализ и сформируйте маску кандидатов.";
+  if (active) active.downlinkDirty = false;
+}
+function syncDownlinkControls() {
+  const method = byId("mask-method").value;
+  const output = active?.analyses?.[method];
+  const busy = !active || active.analyzing || active.filtering || active.spatialPending;
+  const ready = !!output && !!active?.visible && !busy && !active.downlinkDirty;
+  byId("downlink-controls").disabled = !ready;
+  byId("downlink-export").disabled = !ready;
+  byId("downlink-context").textContent = ready
+    ? "Источник: " + method + (output.filtered ? " · используется маска после фильтрации" : " · используется пороговая маска") +
+      ". Передаются только пиксели маски, локальный фон и служебные данные."
+    : "Сначала выполните анализ и сформируйте маску кандидатов.";
+}
+function invalidateDownlink(message, stale = true) {
+  if (active) active.downlinkDirty = stale;
+  byId("downlink-download").hidden = true;
+  byId("downlink-summary").hidden = true;
+  byId("downlink-status").textContent = message || "Маска изменилась. Сформируйте пакет передачи заново.";
+  syncDownlinkControls();
+}
+function formatBytes(value) {
+  if (!Number.isFinite(value)) return "—";
+  if (value < 1024) return value + " Б";
+  if (value < 1024 ** 2) return (value / 1024).toLocaleString("ru-RU", {maximumFractionDigits:1}) + " КиБ";
+  return (value / 1024 ** 2).toLocaleString("ru-RU", {maximumFractionDigits:2}) + " МиБ";
+}
 function showMask(filtered) {
   const method = byId("mask-method").value;
   if (!active?.analyses?.[method] || (filtered && !active.analyses[method].filtered)) return;
@@ -258,6 +293,7 @@ function maskSettingsChanged() {
   syncMaskControls();
   byId("mask-status").classList.remove("error");
   byId("mask-status").textContent = "Параметры изменены. Обновите маску.";
+  invalidateDownlink("Параметры маски изменены. Сначала обновите маску, затем сформируйте пакет.");
 }
 async function applyMask(showOriginal = false) {
   const current = active, method = byId("mask-method").value;
@@ -300,6 +336,7 @@ async function applyMask(showOriginal = false) {
     const result = await requestJson("/filter-mask?" + params, {method:"POST", headers:{"X-RWW-Client":"web"}, signal:current.controller.signal});
     if (active !== current || current.analyses[method] !== output) return;
     output.filtered = result;
+    invalidateDownlink("Маска обновлена. Сформируйте новый пакет передачи.", false);
     syncResults();
     if (byId("mask-method").value === method) {
       loadMaskSettings(output);
@@ -315,6 +352,7 @@ async function applyMask(showOriginal = false) {
       current.filtering = false;
       byId("apply-mask").setAttribute("aria-busy", "false");
       syncAnalysisControls();
+      syncDownlinkControls();
     }
   }
 }
@@ -777,6 +815,7 @@ async function analyze() {
     }
     current.analyzing = byId("analyze").disabled = true;
     syncMaskControls();
+    syncDownlinkControls();
     byId("analyze").textContent = "Выполняется расчёт…";
     byId("analyze").setAttribute("aria-busy", "true");
     feedback.classList.remove("error");
@@ -788,6 +827,7 @@ async function analyze() {
     current.analyses[method] = output;
     byId("mask-method").value = method;
     loadMaskSettings(output);
+    invalidateDownlink("Анализ завершён. Можно сформировать пакет передачи.", false);
     if (output.retained) for (const [name, result] of Object.entries(current.analyses)) {
       if (!output.retained.includes(result.base.split("/")[2])) delete current.analyses[name];
     }
@@ -816,6 +856,7 @@ async function analyze() {
       syncAnalysisControls();
       byId("analyze").textContent = current.analysis ? "Пересчитать" : "Рассчитать";
       byId("analyze").setAttribute("aria-busy", "false");
+      syncDownlinkControls();
     }
   }
 }
@@ -865,6 +906,7 @@ byId("result-view").onchange = e => {
     if (selectedLayer !== "mean") {
       byId("mask-method").value = layerMethod(selectedLayer);
       loadMaskSettings(analysisForLayer(selectedLayer));
+      invalidateDownlink("Выбран другой результат. Сформируйте пакет для этой маски.", false);
     }
     render();
   }
@@ -873,6 +915,43 @@ byId("mask-method").onchange = () => {
   const output = active?.analyses?.[byId("mask-method").value];
   loadMaskSettings(output);
   showMask(!!output?.filtered);
+  invalidateDownlink("Выбран другой метод. Сформируйте пакет для выбранной маски.", false);
+};
+byId("downlink-export").onclick = async () => {
+  const method = byId("mask-method").value;
+  const output = active?.analyses?.[method];
+  if (!output || active.analyzing || active.filtering || active.spatialPending) return;
+  const feedback = byId("downlink-status");
+  byId("downlink-export").disabled = true;
+  byId("downlink-export").setAttribute("aria-busy", "true");
+  feedback.classList.remove("error");
+  feedback.textContent = "Формирование пакета: чтение спектров кандидатов и локального фона…";
+  try {
+    const key = output.base.split("/")[2];
+    const margin = byId("downlink-margin").value;
+    const result = await requestJson("/downlink-export?result=" + encodeURIComponent(key) + "&margin=" + encodeURIComponent(margin), {
+      method:"POST", headers:{"X-RWW-Client":"web"}, signal:active.controller.signal
+    });
+    if (!active || active.analyses?.[method] !== output) return;
+    byId("downlink-download").href = result.download_url;
+    byId("downlink-download").hidden = false;
+    byId("downlink-mask-pixels").textContent = result.mask_pixels.toLocaleString("ru-RU");
+    byId("downlink-candidates").textContent = result.candidate_count.toLocaleString("ru-RU");
+    byId("downlink-samples").textContent = result.spectral_samples.toLocaleString("ru-RU") + " × " + result.spectral_channels;
+    byId("downlink-size").textContent = formatBytes(result.package_bytes);
+    byId("downlink-reduction").textContent = Number.isFinite(result.reduction_percent)
+      ? result.reduction_percent.toLocaleString("ru-RU", {maximumFractionDigits:1}) + "%"
+      : "—";
+    byId("downlink-summary").hidden = false;
+    if (active) active.downlinkDirty = false;
+    feedback.textContent = "Пакет сформирован. Он содержит только маску, спектры кандидатов, средний локальный фон и предпросмотр.";
+  } catch (error) {
+    feedback.textContent = error.message;
+    feedback.classList.add("error");
+  } finally {
+    byId("downlink-export").setAttribute("aria-busy", "false");
+    syncDownlinkControls();
+  }
 };
 byId("apply-mask").onclick = () => applyMask();
 byId("reset-mask").onclick = () => {

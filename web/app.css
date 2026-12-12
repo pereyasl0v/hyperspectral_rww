@@ -473,3 +473,12 @@ details.info { position: relative; flex-shrink: 0; margin: 0 }
   .toolbar button, .toolbar #tools-toggle { padding-inline: 5px; font-size: 11px }
   .toolbar .viewer-actions { margin-left: 0 }
 }
+
+/* Пакет бортовой передачи на наземный сегмент. */
+.downlink-summary { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; margin-top:14px }
+.downlink-summary > div { min-width:0; padding:9px 10px; border:1px solid var(--line); border-radius:5px; background:var(--surface, #f5f8fa) }
+.downlink-summary span { display:block; color:var(--muted, #60717d); font-size:11px }
+.downlink-summary strong { display:block; margin-top:3px; overflow-wrap:anywhere; font-size:14px; font-variant-numeric:tabular-nums }
+.downlink-panel .panel-footer { display:grid; gap:8px }
+.downlink-panel .panel-footer .wide { margin:0 }
+@media (max-width:380px) { .downlink-summary { grid-template-columns:1fr } }

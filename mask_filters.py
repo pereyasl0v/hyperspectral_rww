@@ -119,6 +119,20 @@ def _runs(mask, connectivity):
     return np.asarray(ys), np.asarray(starts), np.asarray(ends), labels
 
 
+def label_mask_components(mask, connectivity=8):
+    """Вернуть карту меток связных областей; фон имеет метку 0, компоненты — 1..N."""
+    source = np.asarray(mask, dtype=bool)
+    if source.ndim != 2 or not source.size or source.size > 4_000_000:
+        raise ValueError("Нужна двумерная маска размером до 4 млн пикселей")
+    if connectivity not in (4, 8):
+        raise ValueError("Связность должна быть 4 или 8")
+    yy, starts, ends, labels = _runs(source, connectivity)
+    result = np.zeros(source.shape, dtype=np.int32)
+    for y, start, end, label in zip(yy, starts, ends, labels):
+        result[y, start:end] = int(label) + 1
+    return result
+
+
 def filter_mask(mask, config=None, *, valid=None):
     config = config or MaskFilterConfig()
     source = np.asarray(mask, dtype=bool)

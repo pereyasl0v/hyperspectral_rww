@@ -28,6 +28,7 @@ from rww_reader import RWWConfig, detect_config
 from visualization.rgb_builder import rgb_indices
 from local_contrast import METHODS, validate_method
 from compute_backend import compute_info
+from downlink import build_downlink_package, candidate_spectrum, extract_downlink_archive
 
 SCORE_DIRS = "|".join(re.escape(m) for m in METHODS if m != "global_rx")
 
@@ -39,7 +40,10 @@ STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/favicon.svg": ("favicon.svg", "image/svg+xml"),
           "/preview.js": ("preview.js", "text/javascript"),
           "/viewport.js": ("viewport.js", "text/javascript"),
-          "/app.css": ("app.css", "text/css"), "/app.js": ("app.js", "text/javascript")}
+          "/app.css": ("app.css", "text/css"), "/app.js": ("app.js", "text/javascript"),
+          "/ground-viewer": ("ground_viewer.html", "text/html; charset=utf-8"),
+          "/ground-viewer.css": ("ground_viewer.css", "text/css"),
+          "/ground-viewer.js": ("ground_viewer.js", "text/javascript")}
 
 
 def read_parameters(query, size, prefix=b""):
@@ -215,8 +219,20 @@ class Handler(BaseHTTPRequestHandler):
         if path in STATIC:
             name, mime = STATIC[path]
             return self.file(ASSETS / name, mime)
+        ground_asset = re.fullmatch(r"/ground/([0-9a-f]{32})/(quicklook|mask|overlay)\.png", path)
+        if ground_asset:
+            key, name = ground_asset.groups()
+            return self.file(self.root / "ground" / key / f"{name}.png", "image/png")
+        ground_spectrum = re.fullmatch(r"/ground/([0-9a-f]{32})/candidate/(\d+)", path)
+        if ground_spectrum:
+            key, candidate_id = ground_spectrum.groups()
+            try:
+                payload = candidate_spectrum(self.root / "ground" / key, int(candidate_id))
+            except (OSError, KeyError, ValueError):
+                return self.send_error(404)
+            return self.json(200, payload)
         match = re.fullmatch(
-            r"/results/([0-9a-f]{32})/(archive\.zip|"
+            r"/results/([0-9a-f]{32})/(archive\.zip|downlink\.zip|"
             r"visualization/(?:rgb|preview|mean_spectrum|channels/channel_\d{2,3})\.png|"
             r"mahalanobis/(?:mahalanobis_(?:distance|anomalies_red)|mask)\.png|"
             rf"(?:{SCORE_DIRS})/(?:score|anomalies|mask)\.png|"
@@ -231,6 +247,8 @@ class Handler(BaseHTTPRequestHandler):
         folder = self.root / key
         if not folder.is_dir():
             return self.send_error(404)
+        if name == "downlink.zip":
+            return self.file(folder / name, "application/zip", "hyperspectral-downlink.zip")
         if name == "archive.zip":
             archive = folder / name
             if not archive.exists():
@@ -245,7 +263,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         url = urlsplit(self.path)
-        if url.path not in ("/analyze", "/filter-mask", "/spatial"):
+        if url.path not in ("/analyze", "/filter-mask", "/spatial", "/downlink-export", "/ground-viewer/open"):
             return self.send_error(404)
         # Пользовательский заголовок разрешает запуск только со страницы приложения.
         local_hosts = {f"{host}:{self.server.server_port}" for host in ("127.0.0.1", "localhost")}
@@ -258,9 +276,17 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self.json(400, {"error": "Некорректный размер запроса"})
         if not 0 <= size <= MAX_UPLOAD:
-            return self.json(413, {"error": "Максимальный размер файла — 256 МиБ"})
+            return self.json(413, {"error": "Максимальный размер запроса — 256 МиБ"})
         with self.results_lock:
-            if url.path == "/filter-mask":
+            if url.path == "/ground-viewer/open":
+                if not size:
+                    return self.json(400, {"error": "Загрузите ZIP-пакет передачи"})
+                self.process_ground_viewer(self.rfile.read(size))
+            elif url.path == "/downlink-export":
+                if size:
+                    return self.json(400, {"error": "Экспорт использует сохранённый результат; тело запроса не требуется"})
+                self.process_downlink(url)
+            elif url.path == "/filter-mask":
                 if size:
                     return self.json(400, {"error": "Для фильтрации повторная загрузка файла не нужна"})
                 self.process_mask(url)
@@ -342,6 +368,8 @@ class Handler(BaseHTTPRequestHandler):
                         backup.replace(target)
                     raise
             (folder / "archive.zip").unlink(missing_ok=True)
+            (folder / "downlink.zip").unlink(missing_ok=True)
+            shutil.rmtree(folder / "downlink", ignore_errors=True)
         except ValueError as error:
             return self.json(400, {"error": str(error)})
         except OSError as error:
@@ -353,6 +381,108 @@ class Handler(BaseHTTPRequestHandler):
                         "overlay": "filtered/mask.png?v=" + version,
                         "raw_overlay": "filtered/threshold_mask.png?v=" + version,
                         "threshold": threshold_parameters, "summary": summary, "parameters": config.to_dict()})
+
+    def process_downlink(self, url):
+        args = parse_qs(url.query, keep_blank_values=True)
+        key = args.get("result", [""])[0]
+        if not re.fullmatch(r"[0-9a-f]{32}", key):
+            return self.json(400, {"error": "Некорректный идентификатор результата"})
+        folder = self.root / key
+        result_path = folder / "result.json"
+        source = folder / "input.rww"
+        if not result_path.is_file():
+            return self.json(404, {"error": "Результат анализа не найден. Повторите анализ."})
+        if not source.is_file():
+            return self.json(409, {"error": "Исходный RWW больше недоступен. Повторите анализ в обновлённой версии приложения."})
+        try:
+            margin = int(args.get("margin", ["8"])[0])
+            if not 0 <= margin <= 64:
+                raise ValueError("Ширина фонового контекста должна быть от 0 до 64 пикселей")
+            original = json.loads(result_path.read_text(encoding="utf-8"))
+            input_config = original["input_config"]
+            config = RWWConfig(
+                header_size=int(input_config["header_size"]),
+                x_size=int(input_config["x_size"]),
+                k_size=int(input_config["k_size"]),
+                dtype=np.dtype(input_config["dtype"]),
+                packed12=bool(input_config["packed12"]),
+            )
+            cube = load_rww_cube(source, config)
+            spatial_parameters = original.get("spatial_parameters")
+            if spatial_parameters:
+                cube, _ = resample_cube(cube, *spatial_parameters)
+            method = original["method"]
+            math_name = "mahalanobis" if method == "global_rx" else method
+            output = folder / "output"
+            filtered_mask = output / "filtered" / "anomaly_mask.npy"
+            if filtered_mask.is_file():
+                mask = np.load(filtered_mask, allow_pickle=False)
+                mask_source = "filtered"
+                filter_parameters = json.loads((output / "filtered" / "parameters.json").read_text(encoding="utf-8"))
+            else:
+                mask = np.load(output / math_name / "anomaly_mask.npy", allow_pickle=False)
+                mask_source = "threshold"
+                filter_parameters = None
+            score_map = np.load(output / math_name / "distance_map.npy", allow_pickle=False, mmap_mode="r")
+            connectivity = int((filter_parameters or {}).get("filters", {}).get("connectivity", 8))
+            metadata = {
+                "method": method,
+                "label": original.get("label"),
+                "parameters": original.get("parameters", {}),
+                "mask_source": mask_source,
+                "mask_parameters": filter_parameters,
+                "spatial": original.get("spatial"),
+                "input_config": input_config,
+                "encoding": original.get("encoding"),
+                "bits_per_sample": original.get("bits_per_sample"),
+            }
+            stats = build_downlink_package(
+                cube, mask, output / "visualization" / "rgb.png", folder / "downlink",
+                metadata=metadata, score_map=score_map, context_margin=margin,
+                connectivity=connectivity, source_file_bytes=original.get("source_file_bytes"),
+            )
+        except (KeyError, TypeError, ValueError, OSError, MemoryError, np.linalg.LinAlgError) as error:
+            if isinstance(error, ValueError):
+                return self.json(400, {"error": str(error)})
+            self.log_error("Ошибка формирования пакета передачи: %s", error)
+            return self.json(500, {"error": "Не удалось сформировать пакет передачи"})
+        self.json(200, {
+            "download_url": f"/results/{key}/downlink.zip",
+            "viewer_url": "/ground-viewer",
+            "package_bytes": stats["package_bytes"],
+            "package_uncompressed_bytes": stats["package_uncompressed_bytes"],
+            "source_file_bytes": stats["source_file_bytes"],
+            "reduction_percent": stats["reduction_percent"],
+            "mask_pixels": stats["mask_pixels"],
+            "candidate_count": stats["candidate_count"],
+            "spectral_samples": stats["spectral_samples"],
+            "spectral_channels": stats["spectral_channels"],
+            "context_margin": stats["context_margin"],
+            "mask_source": mask_source,
+        })
+
+    def process_ground_viewer(self, data):
+        key = secrets.token_hex(16)
+        root = self.root / "ground"
+        root.mkdir(exist_ok=True)
+        destination = root / key
+        try:
+            package = extract_downlink_archive(data, destination)
+        except (ValueError, OSError) as error:
+            shutil.rmtree(destination, ignore_errors=True)
+            return self.json(400, {"error": str(error)})
+        previous = sorted((p for p in root.iterdir() if p != destination),
+                          key=lambda p: p.stat().st_mtime, reverse=True)
+        for old in previous[2:]:
+            shutil.rmtree(old, ignore_errors=True)
+        manifest = package["manifest"]
+        self.json(200, {
+            "package_id": key,
+            "manifest": manifest,
+            "candidates": package["candidates"],
+            "assets": {name: f"/ground/{key}/{name}.png" for name in ("quicklook", "mask", "overlay")},
+            "candidate_spectrum_base": f"/ground/{key}/candidate/",
+        })
 
     def process_upload(self, url, size):
         key = secrets.token_hex(16)
@@ -385,10 +515,18 @@ class Handler(BaseHTTPRequestHandler):
                     pass
                 return
             result = analyze_rww(source, folder / "output", config, **params)
-            source.unlink()
             result["bits_per_sample"] = config.bits_per_sample
             result["encoding"] = "RAW12" if config.packed12 else "RAW8"
             result["preview"] = params.get("preview")
+            result["source_file_bytes"] = size
+            result["input_config"] = {
+                "header_size": config.header_size,
+                "x_size": config.x_size,
+                "k_size": config.k_size,
+                "dtype": np.dtype(config.dtype).str,
+                "packed12": config.packed12,
+            }
+            result["spatial_parameters"] = list(params["spatial"]) if params.get("spatial") else None
             result["base"] = f"/results/{key}/"
             (folder / "result.json").write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
         except (ValueError, OSError, MemoryError, np.linalg.LinAlgError) as error:
@@ -397,7 +535,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(400, {"error": str(error)})
             self.log_error("Ошибка обработки: %s", error)
             return self.json(500, {"error": "Не удалось завершить обработку файла"})
-        previous = sorted((p for p in self.root.iterdir() if p != folder),
+        previous = sorted((p for p in self.root.iterdir()
+                           if p != folder and p.is_dir() and (p / "result.json").is_file()),
                           key=lambda p: p.stat().st_mtime, reverse=True)
         for old in previous[KEEP_RESULTS - 1:]:
             shutil.rmtree(old)

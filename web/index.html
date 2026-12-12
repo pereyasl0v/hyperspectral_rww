@@ -66,6 +66,7 @@
       <button type="button" role="tab" id="tab-analysis" aria-controls="analysis-settings" aria-selected="false" tabindex="-1">Анализ</button>
       <button type="button" role="tab" id="tab-mask" aria-controls="mask-settings" aria-selected="false" tabindex="-1">Маска</button>
       <button type="button" role="tab" id="tab-spatial" aria-controls="spatial-settings" aria-selected="false" tabindex="-1" title="Пространственное укрупнение">GSD</button>
+      <button type="button" role="tab" id="tab-downlink" aria-controls="downlink-settings" aria-selected="false" tabindex="-1" title="Пакет передачи на Землю">Передача</button>
       <button type="button" role="tab" id="tab-file" aria-controls="geometry" aria-selected="false" tabindex="-1">Файл</button>
     </div></div>
       <div class="spatial-active" id="spatial-active" data-mode="original">
@@ -223,6 +224,36 @@
       <div class="panel-footer"><div class="mask-actions"><button id="apply-mask" type="button" class="accent" disabled>Обновить маску</button><button id="reset-mask" type="button" disabled>Сброс фильтров</button></div>
       <div class="mode-switch mask-comparison" role="group" aria-label="Сравнение масок"><button id="show-raw-mask" type="button" disabled aria-pressed="false">По порогу</button><button id="show-filtered-mask" type="button" disabled aria-pressed="false">После фильтров</button></div>
       <p class="note" id="mask-status" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+    <section class="panel downlink-panel" id="downlink-settings" role="tabpanel" aria-labelledby="tab-downlink" hidden>
+      <div class="section-heading"><h2>Передача на Землю</h2></div>
+      <div class="panel-scroll">
+        <p class="panel-context note" id="downlink-context">Сначала выполните анализ и сформируйте маску кандидатов.</p>
+        <fieldset id="downlink-controls" disabled>
+          <label for="downlink-margin">Ширина локального фонового кольца</label>
+          <select id="downlink-margin">
+            <option value="0">Не передавать фон</option>
+            <option value="4">4 пикселя</option>
+            <option value="8" selected>8 пикселей</option>
+            <option value="16">16 пикселей</option>
+            <option value="32">32 пикселя</option>
+          </select>
+          <p class="note">Для каждого связного кандидата сохраняются исходные спектры всех пикселей маски и средний спектр немаскированного фонового кольца. Полный куб в пакет не включается.</p>
+        </fieldset>
+        <div id="downlink-summary" class="downlink-summary" hidden>
+          <div><span>Маска</span><strong id="downlink-mask-pixels">—</strong></div>
+          <div><span>Кандидаты</span><strong id="downlink-candidates">—</strong></div>
+          <div><span>Спектральные отсчёты</span><strong id="downlink-samples">—</strong></div>
+          <div><span>Размер пакета</span><strong id="downlink-size">—</strong></div>
+          <div><span>Сокращение относительно RWW</span><strong id="downlink-reduction">—</strong></div>
+        </div>
+      </div>
+      <div class="panel-footer">
+        <button type="button" class="accent wide" id="downlink-export" disabled>Сформировать пакет передачи</button>
+        <a id="downlink-download" class="wide link" hidden download="hyperspectral-downlink.zip">Скачать пакет передачи ZIP</a>
+        <a id="downlink-viewer-link" class="wide link" href="/ground-viewer" target="_blank" rel="noopener">Открыть наземный просмотрщик ↗</a>
+        <p class="note" id="downlink-status" role="status" aria-live="polite"></p>
       </div>
     </section>
     <section class="panel spatial-panel" id="spatial-settings" role="tabpanel" aria-labelledby="tab-spatial" hidden>
