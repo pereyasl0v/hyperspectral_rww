@@ -917,6 +917,7 @@ byId("mask-method").onchange = () => {
   showMask(!!output?.filtered);
   invalidateDownlink("Выбран другой метод. Сформируйте пакет для выбранной маски.", false);
 };
+byId("downlink-margin").addEventListener("change", () => invalidateDownlink("Ширина фонового кольца изменена. Сформируйте пакет заново.", false));
 byId("downlink-export").onclick = async () => {
   const method = byId("mask-method").value;
   const output = active?.analyses?.[method];
