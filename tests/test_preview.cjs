@@ -294,7 +294,7 @@ test("analysis sends method-specific parameters and restores layers for local me
     },
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname,"../web/app.js"),"utf8"),ctx);
-  for(const [id,value] of Object.entries({lower:"1",upper:"98",anomaly:"98","analysis-method":"sam","sam-reference":"pixel","inner-window":"1","outer-window":"5","rx-components":"8"})) get(id).value=value;
+  for(const [id,value] of Object.entries({lower:"1",upper:"98",anomaly:"98","analysis-method":"sam","sam-reference":"pixel","inner-window":"1","outer-window":"5","rx-components":"8","compute-backend":"auto"})) get(id).value=value;
   const file=new Blob([new Uint8Array(24)]);file.name="test.rww";
   ctx.selectFile(file);
   await new Promise(resolve=>setImmediate(resolve));
