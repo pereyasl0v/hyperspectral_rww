@@ -343,7 +343,7 @@ test("analysis sends method-specific parameters and restores layers for local me
   const previousCalls=calls.length;
   get("closing-enabled").checked=true;
   get("geometry-enabled").checked=true;
-  for(const [id,value] of Object.entries({"filter-min-area":"5","filter-max-area":"1000","filter-max-length":"80","filter-elongation":"10","filter-extent":"20","closing-radius":"1"})) get(id).value=value;
+  for(const [id,value] of Object.entries({"filter-min-area":"5","filter-max-area":"5000000","filter-max-length":"70000","filter-elongation":"10","filter-extent":"20","closing-radius":"1"})) get(id).value=value;
   get("geometry-enabled").onchange();
   assert.equal(calls.length,previousCalls);
   await get("apply-mask").onclick();
@@ -351,8 +351,8 @@ test("analysis sends method-specific parameters and restores layers for local me
   assert(calls.at(-1).url.startsWith("/filter-mask?"));
   assert.equal(calls.at(-1).options.body,undefined);
   assert.equal(filterParams.get("closing_radius"),"1");
-  assert.equal(filterParams.get("max_area"),"1000");
-  assert.equal(filterParams.get("max_length"),"80");
+  assert.equal(filterParams.get("max_area"),"5000000");
+  assert.equal(filterParams.get("max_length"),"70000");
   assert.equal(filterParams.get("min_extent"),"0.2");
   assert.equal(get("result-sam-filtered").disabled,false);
   assert.equal(draws.at(-1),false);

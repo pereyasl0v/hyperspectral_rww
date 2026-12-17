@@ -54,10 +54,28 @@ class WebAnalysisTests(unittest.TestCase):
         result = json.loads(self.request(f"/validate?{query}&size={size}"))
         self.assertTrue(result["ok"])
         self.assertEqual((result["x"], result["y"], result["k"]), (x, y, k))
-        for invalid_size in (-1, x * 4000 * k):
+        for invalid_size in (-1, size + 1):
             with self.subTest(size=invalid_size), self.assertRaises(HTTPError) as error:
                 self.request(f"/validate?{query}&size={invalid_size}")
             self.assertEqual(error.exception.code, 400)
+
+    def test_validate_accepts_user_rww_and_unbounded_geometry(self):
+        # Заголовок и длина реального RAW8 из отчёта пользователя.
+        prefix = "00040000410600006500000000b8020024000000000000008000000070050000"
+        result = json.loads(self.request(
+            "/validate?geometry=auto&view=reference&size=770255872&prefix=" + prefix))
+        self.assertTrue(result["ok"])
+        self.assertEqual((result["x"], result["y"], result["k"]), (1392, 4323, 128))
+        self.assertEqual(result["x"] * result["y"], 6_017_616)
+
+        # Каждая из следующих геометрий превышает один из прежних потолков.
+        for x, y, k in ((2, 70000, 2), (17000, 2, 2), (2, 2, 513)):
+            with self.subTest(x=x, y=y, k=k):
+                prefix = pack("<8I", 1024, 0, 0, x * k, 0, 0, k, x)
+                size = 1024 + x * y * k
+                result = json.loads(self.request(
+                    f"/validate?geometry=auto&size={size}&prefix={prefix.hex()}"))
+                self.assertEqual((result["x"], result["y"], result["k"]), (x, y, k))
 
     def test_large_upload_reaches_processing(self):
         # Проверяем маршрутизацию по Content-Length без выделения сотен МиБ.
@@ -449,6 +467,14 @@ class WebAnalysisTests(unittest.TestCase):
         self.assertEqual(invalid.exception.code, 400)
         self.assertIn("границами", json.load(invalid.exception)["error"])
 
+    def test_spatial_plan_accepts_large_geometry(self):
+        for y, x, k in ((4323, 1392, 128), (70000, 2, 2), (2, 17000, 513)):
+            with self.subTest(y=y, x=x, k=k):
+                query = f"y={y}&x={x}&k={k}&spatial_h=1000&spatial_v=0.38&spatial_nu=1&spatial_gsd=0.38"
+                plan = json.loads(self.request("/spatial-plan?" + query))
+                self.assertEqual(plan["source_shape_yxk"], [y, x, k])
+                self.assertEqual(plan["result_shape_yxk"], [y, x, k])
+
     def test_spatial_plan_without_file_matches_resampling_and_validates_geometry(self):
         from spatial_resampling import spatial_plan
 
@@ -461,7 +487,7 @@ class WebAnalysisTests(unittest.TestCase):
         self.assertAlmostEqual(plan["cropped_m"]["x"], 8.96)
         self.assertAlmostEqual(plan["cropped_m"]["y"], 5.2)
         for invalid in ("", query.replace("y=4971", "y=0"),
-                        query.replace("k=64", "k=513"),
+                        query.replace("k=64", "k=1"),
                         query.replace("spatial_gsd=10", "spatial_gsd=0.1"),
                         query.replace("spatial_gsd=10", "spatial_gsd=nan")):
             with self.subTest(query=invalid), self.assertRaises(HTTPError) as error:

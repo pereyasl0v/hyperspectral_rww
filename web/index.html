@@ -210,9 +210,9 @@
           <label class="compact-radius">Радиус, пикс.<input id="closing-radius" type="number" min="1" max="12" step="1" value="1" disabled></label></div>
         <label class="check-label"><input id="geometry-enabled" type="checkbox">Геометрический отбор</label>
         <fieldset id="geometry-filters" disabled>
-          <div class="pair"><label>Площадь от, пикс.<input id="filter-min-area" type="number" min="1" max="4000000" value="5" step="1"></label>
-            <label>До, пикс.<input id="filter-max-area" type="number" min="1" max="4000000" value="1000" step="1" placeholder="Без границы"></label></div>
-          <div class="pair"><label>Длина до, пикс.<input id="filter-max-length" type="number" min="1" max="65535" step="1" placeholder="Без границы"></label>
+          <div class="pair"><label>Площадь от, пикс.<input id="filter-min-area" type="number" min="1" value="5" step="1"></label>
+            <label>До, пикс.<input id="filter-max-area" type="number" min="1" value="1000" step="1" placeholder="Без границы"></label></div>
+          <div class="pair"><label>Длина до, пикс.<input id="filter-max-length" type="number" min="1" step="1" placeholder="Без границы"></label>
             <label>Вытянутость до<input id="filter-elongation" type="number" min="1" step="any" value="10" placeholder="Без границы"></label></div>
           <div class="pair"><label>Заполненность от, %<input id="filter-extent" type="number" min="0" max="100" step="any" value="0"></label>
             <label>Связность<select id="filter-connectivity"><option value="8">8 соседей</option><option value="4">4 соседа</option></select></label></div>
@@ -319,7 +319,7 @@
         <div class="file-summary"><p id="file-title">Файл не выбран</p><p id="geometry-info" class="panel-context note">Файл не открыт.</p></div>
         <button type="button" class="wide" id="file-browse">Открыть другой файл</button>
         <div id="file-profile"><label>Профиль<select name="geometry" id="preset"><option value="auto">Из заголовка RWW</option><option value="1392,128">1392 × 128</option><option value="696,64">696 × 64</option><option value="custom">Свои размеры</option></select></label></div>
-        <fieldset id="manual" hidden disabled><div class="pair"><label>Ширина X<input id="x" name="x" type="number" min="1" max="16384" value="1392" required></label><label>Каналы K<input id="k" name="k" type="number" min="2" max="512" value="128" required></label></div>
+        <fieldset id="manual" hidden disabled><div class="pair"><label>Ширина X<input id="x" name="x" type="number" min="1" value="1392" required></label><label>Каналы K<input id="k" name="k" type="number" min="2" value="128" required></label></div>
         <label>Заголовок, байт<input name="header" type="number" min="0" value="1024" required></label></fieldset>
         </div><div class="panel-footer"><button class="wide" type="submit" id="reopen" disabled>Применить к файлу</button></div>
       </form>

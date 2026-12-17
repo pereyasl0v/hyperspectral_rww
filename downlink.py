@@ -116,8 +116,8 @@ def build_downlink_package(
         raise ValueError("Гиперспектральный куб должен иметь форму [Y, X, K]")
     if mask.shape != cube.shape[:2]:
         raise ValueError("Размер маски не совпадает с пространственными размерами куба")
-    if not (2 <= cube.shape[2] <= 512):
-        raise ValueError("Число спектральных каналов должно быть от 2 до 512")
+    if cube.shape[2] < 2:
+        raise ValueError("Число спектральных каналов должно быть не меньше 2")
     if not isinstance(context_margin, int) or not 0 <= context_margin <= 64:
         raise ValueError("Ширина фонового контекста должна быть от 0 до 64 пикселей")
     if connectivity not in (4, 8):
@@ -305,8 +305,7 @@ def extract_downlink_archive(data: bytes, destination: str | Path) -> dict:
             raise ValueError("Неподдерживаемая версия формата пакета")
         scene = manifest["scene"]
         height, width, channels = (int(scene[key]) for key in ("height", "width", "spectral_channels"))
-        if not (1 <= height <= 65535 and 1 <= width <= 16384 and 2 <= channels <= 512
-                and height * width <= 4_000_000):
+        if height < 1 or width < 1 or channels < 2:
             raise ValueError("Недопустимая геометрия сцены в манифесте")
         mask_bytes = (height * width + 7) // 8
         packed = (destination / "mask.bin").read_bytes()

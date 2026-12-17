@@ -41,7 +41,7 @@ def detect_config(prefix: bytes) -> RWWConfig | None:
     if len(prefix) < 32:
         return None
     header, _, _, stride, _, _, k, x = unpack_from("<8I", prefix)
-    if header != 1024 or not (1 <= x <= 16_384 and 2 <= k <= 512):
+    if header != 1024 or x < 1 or k < 2:
         return None
     if stride == x * k:
         return RWWConfig(header, x, k)

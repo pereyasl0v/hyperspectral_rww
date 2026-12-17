@@ -93,6 +93,22 @@ class MaskFilterTests(unittest.TestCase):
             with self.subTest(settings=settings), self.assertRaises(ValueError):
                 MaskFilterConfig(**settings)
 
+    def test_large_mask_and_filter_bounds(self):
+        from mask_filters import label_mask_components
+
+        mask = np.zeros((2001, 2000), dtype=bool)
+        mask[-2:, -2:] = True
+        labels = label_mask_components(mask)
+        np.testing.assert_array_equal(labels > 0, mask)
+        config = MaskFilterConfig(geometry=True, max_area=5_000_000, max_length=70_000)
+        filtered, summary, _ = filter_mask(mask, config)
+        np.testing.assert_array_equal(filtered, mask)
+        self.assertEqual(summary["components_after"], 1)
+        self.assertEqual(summary["pixels"], 4)
+        config = MaskFilterConfig(geometry=True, min_area=4_000_001)
+        filtered, _, _ = filter_mask(mask, config)
+        self.assertFalse(filtered.any())
+
     def test_label_mask_components_respects_connectivity(self):
         from mask_filters import label_mask_components
 

@@ -52,6 +52,27 @@ class DownlinkPackageTests(unittest.TestCase):
             self.assertEqual(len(selected["object_mean_spectrum"]), 5)
             self.assertGreater(selected["background_pixel_count"], 0)
 
+    def test_large_scene_round_trip(self):
+        shape = (2001, 2000)
+        cube = np.zeros((*shape, 2), dtype=np.uint8)
+        mask = np.zeros(shape, dtype=bool)
+        mask[-2:, -2:] = True
+        cube[mask] = [11, 22]
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            Image.new("RGB", (shape[1], shape[0])).save(root / "rgb.png")
+            result = build_downlink_package(cube, mask, root / "rgb.png", root / "downlink",
+                                            context_margin=0)
+            self.assertEqual(result["mask_pixels"], 4)
+            self.assertEqual(result["candidate_count"], 1)
+            received = extract_downlink_archive((root / "downlink.zip").read_bytes(),
+                                                root / "ground")
+            scene = received["manifest"]["scene"]
+            self.assertEqual((scene["height"], scene["width"]), shape)
+            with np.load(root / "ground" / "spectra.npz", allow_pickle=False) as spectra:
+                np.testing.assert_array_equal(spectra["coordinates_yx"], np.argwhere(mask))
+                np.testing.assert_array_equal(spectra["pixel_spectra"], cube[mask])
+
     def test_component_connectivity_is_respected(self):
         cube = np.arange(25, dtype=np.uint8).reshape(5, 5, 1).repeat(2, axis=2)
         mask = np.eye(5, dtype=bool)

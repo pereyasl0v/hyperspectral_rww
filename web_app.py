@@ -33,7 +33,6 @@ from downlink import build_downlink_package, candidate_spectrum, extract_downlin
 SCORE_DIRS = "|".join(re.escape(m) for m in METHODS if m != "global_rx")
 
 ASSETS = Path(__file__).with_name("web")
-MAX_PIXELS = 4_000_000
 KEEP_RESULTS = 3
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/favicon.svg": ("favicon.svg", "image/svg+xml"),
@@ -83,8 +82,8 @@ def read_parameters(query, size, prefix=b""):
     elif detected and (header, x, k) != (detected.header_size, detected.x_size, detected.k_size):
         raise ValueError(f"В заголовке указано {detected.x_size} × {detected.k_size}. Выберите геометрию из заголовка.")
     config = detected or RWWConfig(header, x, k)
-    if not (1 <= x <= 16_384 and 2 <= k <= 512):
-        raise ValueError("Допустимая ширина X — 1–16384, число каналов K — 2–512")
+    if x < 1 or k < 2:
+        raise ValueError("Ширина X должна быть положительной, число спектральных каналов K — не меньше 2")
     if not 0 <= header < size:
         raise ValueError(f"Файл — {size} байт. Заголовок должен быть от 0 до {size - 1} байт."
                          if size else "Выбран пустой файл")
@@ -97,15 +96,15 @@ def read_parameters(query, size, prefix=b""):
                    f"Полных кадров — {frames}, остаток — {remainder} байт.")
         for width, channels in (() if detected else ((1392, 128), (696, 64))):
             rows, tail = divmod(raw_size, width * channels)
-            if not tail and 0 < rows <= 65_535 and 2 <= rows * width <= MAX_PIXELS:
+            if not tail and 2 <= rows * width:
                 message += (f" По длине подходит профиль {width} × {channels} ({rows} кадров)."
                             " Выберите его, если он соответствует настройкам съёмки.")
                 break
         else:
             message += " Сверьте X, K и размер заголовка с настройками съёмки."
         raise ValueError(message)
-    if not 2 <= frames * x <= MAX_PIXELS or frames > 65_535:
-        raise ValueError("Допустимо от 2 до 4 млн пикселей и до 65535 кадров")
+    if frames * x < 2:
+        raise ValueError("Для спектрального анализа необходимы как минимум два пространственных пикселя")
     spatial = None
     spatial_keys = ("spatial_h", "spatial_v", "spatial_nu", "spatial_gsd")
     if any(name in args for name in spatial_keys):
@@ -183,8 +182,7 @@ class Handler(BaseHTTPRequestHandler):
             args = parse_qs(url.query, keep_blank_values=True)
             try:
                 y, x, k = (int(args[name][0]) for name in ("y", "x", "k"))
-                if not (1 <= x <= 16384 and 1 <= y <= 65535 and 2 <= k <= 512
-                        and 2 <= y * x <= MAX_PIXELS):
+                if x < 1 or y < 1 or k < 2 or y * x < 2:
                     raise ValueError("Недопустимые размеры исходного куба")
                 values = tuple(float(args[name][0]) for name in
                                ("spatial_h", "spatial_v", "spatial_nu", "spatial_gsd"))

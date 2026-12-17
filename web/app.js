@@ -318,10 +318,10 @@ async function applyMask(showOriginal = false) {
       config.max_elongation = optional("filter-elongation");
       config.min_extent = byId("filter-extent").valueAsNumber / 100;
       config.connectivity = byId("filter-connectivity").valueAsNumber || Number(byId("filter-connectivity").value);
-      if (!Number.isInteger(config.min_area) || config.min_area < 1 || config.min_area > 4000000 ||
-          !Number.isInteger(config.max_area) || config.max_area < 0 || config.max_area > 4000000 ||
+      if (!Number.isSafeInteger(config.min_area) || config.min_area < 1 ||
+          !Number.isSafeInteger(config.max_area) || config.max_area < 0 ||
           (config.max_area && config.max_area < config.min_area)) throw Error("Проверьте минимальную и максимальную площадь.");
-      if (!Number.isInteger(config.max_length) || config.max_length < 0 || config.max_length > 65535) throw Error("Проверьте ограничение длины.");
+      if (!Number.isSafeInteger(config.max_length) || config.max_length < 0) throw Error("Проверьте ограничение длины.");
       if (!Number.isFinite(config.max_elongation) || (config.max_elongation !== 0 && config.max_elongation < 1)) throw Error("Вытянутость должна быть не меньше 1.");
       if (!Number.isFinite(config.min_extent) || config.min_extent < 0 || config.min_extent > 1) throw Error("Заполненность должна быть от 0 до 100%.");
     }

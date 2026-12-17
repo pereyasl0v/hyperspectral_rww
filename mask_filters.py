@@ -29,12 +29,12 @@ class MaskFilterConfig:
                 raise ValueError("Размеры и площади должны быть целыми числами")
         if not 0 <= self.closing_radius <= 12:
             raise ValueError("Радиус замыкания должен быть от 0 до 12 пикселей")
-        if not (1 <= self.min_area <= 4_000_000 and 0 <= self.max_area <= 4_000_000):
-            raise ValueError("Площадь должна быть в диапазоне 1–4000000 пикселей, максимум 0 отключает ограничение")
+        if self.min_area < 1 or self.max_area < 0:
+            raise ValueError("Минимальная площадь должна быть не меньше 1 пикселя, максимум 0 отключает ограничение")
         if self.max_area and self.max_area < self.min_area:
             raise ValueError("Максимальная площадь должна быть не меньше минимальной")
-        if not 0 <= self.max_length <= 65535:
-            raise ValueError("Максимальная длина должна быть от 0 до 65535 пикселей")
+        if self.max_length < 0:
+            raise ValueError("Максимальная длина не может быть отрицательной; 0 отключает ограничение")
         if not math.isfinite(self.max_elongation) or not (self.max_elongation == 0 or self.max_elongation >= 1):
             raise ValueError("Вытянутость должна быть не меньше 1, значение 0 отключает ограничение")
         if not math.isfinite(self.min_extent) or not 0 <= self.min_extent <= 1:
@@ -122,8 +122,8 @@ def _runs(mask, connectivity):
 def label_mask_components(mask, connectivity=8):
     """Вернуть карту меток связных областей; фон имеет метку 0, компоненты — 1..N."""
     source = np.asarray(mask, dtype=bool)
-    if source.ndim != 2 or not source.size or source.size > 4_000_000:
-        raise ValueError("Нужна двумерная маска размером до 4 млн пикселей")
+    if source.ndim != 2 or not source.size:
+        raise ValueError("Нужна непустая двумерная маска")
     if connectivity not in (4, 8):
         raise ValueError("Связность должна быть 4 или 8")
     yy, starts, ends, labels = _runs(source, connectivity)
@@ -136,8 +136,8 @@ def label_mask_components(mask, connectivity=8):
 def filter_mask(mask, config=None, *, valid=None):
     config = config or MaskFilterConfig()
     source = np.asarray(mask, dtype=bool)
-    if source.ndim != 2 or not source.size or source.size > 4_000_000:
-        raise ValueError("Нужна двумерная маска размером до 4 млн пикселей")
+    if source.ndim != 2 or not source.size:
+        raise ValueError("Нужна непустая двумерная маска")
     if valid is not None and np.shape(valid) != source.shape:
         raise ValueError("Размер карты допустимых пикселей не совпадает с маской")
     allowed = np.ones_like(source) if valid is None else np.asarray(valid, dtype=bool)
