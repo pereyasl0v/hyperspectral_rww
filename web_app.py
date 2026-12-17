@@ -33,7 +33,6 @@ from downlink import build_downlink_package, candidate_spectrum, extract_downlin
 SCORE_DIRS = "|".join(re.escape(m) for m in METHODS if m != "global_rx")
 
 ASSETS = Path(__file__).with_name("web")
-MAX_UPLOAD = 256 * 1024**2
 MAX_PIXELS = 4_000_000
 KEEP_RESULTS = 3
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
@@ -199,8 +198,8 @@ class Handler(BaseHTTPRequestHandler):
                 size = int(parse_qs(url.query).get("size", [""])[0])
             except ValueError:
                 return self.json(400, {"error": "Укажите размер файла в байтах"})
-            if not 0 <= size <= MAX_UPLOAD:
-                return self.json(413, {"error": "Максимальный размер файла — 256 МиБ"})
+            if size < 0:
+                return self.json(400, {"error": "Размер файла не может быть отрицательным"})
             try:
                 text = parse_qs(url.query).get("prefix", [""])[0]
                 if len(text) > 64:
@@ -275,8 +274,8 @@ class Handler(BaseHTTPRequestHandler):
             size = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             return self.json(400, {"error": "Некорректный размер запроса"})
-        if not 0 <= size <= MAX_UPLOAD:
-            return self.json(413, {"error": "Максимальный размер запроса — 256 МиБ"})
+        if size < 0:
+            return self.json(400, {"error": "Размер запроса не может быть отрицательным"})
         with self.results_lock:
             if url.path == "/ground-viewer/open":
                 if not size:

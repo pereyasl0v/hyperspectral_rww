@@ -138,7 +138,6 @@ byId("packet-form").onsubmit = async event => {
   event.preventDefault();
   const file = byId("packet-file").files[0];
   if (!file) return;
-  if (file.size > 256 * 1024 ** 2) { byId("receive-status").textContent = "ZIP превышает лимит 256 МиБ."; byId("receive-status").classList.add("error"); return; }
   const button = byId("receive-button");
   button.disabled = true;
   byId("receive-status").classList.remove("error");

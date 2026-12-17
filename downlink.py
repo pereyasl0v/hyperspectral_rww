@@ -246,9 +246,6 @@ def build_downlink_package(
         for path in sorted(destination.iterdir()):
             archive.write(path, path.name)
     package_bytes = archive_path.stat().st_size
-    if package_bytes > 256 * 1024**2:
-        archive_path.unlink(missing_ok=True)
-        raise ValueError("Сжатый пакет превышает лимит 256 МиБ для приёма наземным сегментом. Уменьшите маску.")
     reduction = None if not source_bytes else 100.0 * (1.0 - package_bytes / source_bytes)
     return {
         "archive": archive_path,
@@ -280,8 +277,8 @@ def _candidate_rows(package_dir: Path) -> list[dict]:
 
 def extract_downlink_archive(data: bytes, destination: str | Path) -> dict:
     """Проверить ZIP-пакет и безопасно извлечь только известные файлы."""
-    if not data or len(data) > 256 * 1024**2:
-        raise ValueError("ZIP-пакет пуст или превышает лимит 256 МиБ")
+    if not data:
+        raise ValueError("ZIP-пакет пуст")
     destination = Path(destination)
     destination.mkdir(parents=True, exist_ok=True)
     try:

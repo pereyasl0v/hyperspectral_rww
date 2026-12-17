@@ -46,6 +46,35 @@ class WebAnalysisTests(unittest.TestCase):
                              "{http://www.w3.org/2000/svg}svg")
         self.assertIn(b'href="/favicon.svg"', self.request("/"))
 
+    def test_validate_accepts_rww_larger_than_256_mib(self):
+        x, y, k = 1024, 2304, 128
+        size = x * y * k
+        self.assertGreater(size, 256 * 1024**2)
+        query = f"x={x}&k={k}&header=0"
+        result = json.loads(self.request(f"/validate?{query}&size={size}"))
+        self.assertTrue(result["ok"])
+        self.assertEqual((result["x"], result["y"], result["k"]), (x, y, k))
+        for invalid_size in (-1, x * 4000 * k):
+            with self.subTest(size=invalid_size), self.assertRaises(HTTPError) as error:
+                self.request(f"/validate?{query}&size={invalid_size}")
+            self.assertEqual(error.exception.code, 400)
+
+    def test_large_upload_reaches_processing(self):
+        # Проверяем маршрутизацию по Content-Length без выделения сотен МиБ.
+        size = 300 * 1024**2
+
+        def process_upload(handler, url, declared_size):
+            handler.json(200, {"path": url.path, "size": declared_size})
+
+        with patch.object(Handler, "process_upload", new=process_upload):
+            for path in ("/analyze", "/spatial"):
+                with self.subTest(path=path):
+                    req = Request(self.url + path, data=b"", headers={
+                        "X-RWW-Client": "web", "Content-Length": str(size),
+                    })
+                    with urlopen(req, timeout=30) as response:
+                        self.assertEqual(json.load(response), {"path": path, "size": size})
+
     def test_packed12_upload_and_window(self):
         # 0xABC, 0x123, 0x000, 0xFFF. Первые два отсчёта — канал 1.
         prefix = pack("<8I", 1024, 0, 0, 6, 0, 0, 2, 2)
