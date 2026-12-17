@@ -1,0 +1,61 @@
+:root { color-scheme: light; --ink:#172b38; --muted:#60717d; --line:#dce4e8; --paper:#f3f6f7; --card:#fff; --accent:#176b83; --deep:#10232d; }
+* { box-sizing:border-box }
+body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif }
+button,input { font:inherit }
+button { border:1px solid #c5d2d8; border-radius:5px; background:#fff; color:var(--ink); padding:9px 14px; cursor:pointer }
+button:disabled { opacity:.5; cursor:wait }
+.topbar { min-height:92px; padding:16px clamp(16px,4vw,56px); display:flex; align-items:center; gap:22px; background:var(--deep); color:#fff }
+.topbar h1 { margin:0; font-size:clamp(22px,3vw,30px); line-height:1.15 }
+.back { color:#c8e3eb; text-decoration:none; white-space:nowrap; font-size:13px }
+.segment-tag { margin-left:auto; border:1px solid #66818d; border-radius:3px; padding:5px 9px; color:#c8e3eb; font-size:10px; letter-spacing:.12em }
+.eyebrow { margin:0 0 3px; color:#6b8794; font-size:10px; font-weight:700; letter-spacing:.13em }
+main { width:min(1440px,calc(100% - 32px)); margin:24px auto 42px }
+.receive-card,.scene-card,.candidate-card,.spectrum-card,.manifest-card { background:var(--card); border:1px solid var(--line); border-radius:8px; box-shadow:0 2px 8px #18313d08 }
+.receive-card { padding:20px 22px; display:grid; grid-template-columns:minmax(240px,1fr) minmax(260px,1.1fr); gap:8px 24px; align-items:center }
+h2 { margin:0; font-size:19px }
+.receive-card p:not(.status) { max-width:760px; margin:5px 0 0; color:var(--muted); font-size:13px }
+#packet-form { display:flex; gap:8px; align-items:center }
+.file-picker { min-width:0; flex:1; position:relative; overflow:hidden; padding:9px 12px; border:1px dashed #9fb3bd; border-radius:5px; color:#315361; cursor:pointer; font-size:13px }
+.file-picker input { position:absolute; inset:0; width:100%; opacity:0; cursor:pointer }
+#receive-button { background:var(--accent); color:#fff; border-color:var(--accent); white-space:nowrap }
+.status { grid-column:1/-1; margin:5px 0 0; color:var(--muted); font-size:12px }
+.status.error { color:#b42318 }
+#ground-workspace { margin-top:18px }
+.summary-grid { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:10px; margin-bottom:14px }
+.summary-grid article { background:#fff; border:1px solid var(--line); border-radius:7px; padding:12px 14px; min-width:0 }
+.summary-grid span { display:block; color:var(--muted); font-size:11px }
+.summary-grid strong { display:block; margin-top:4px; font-size:18px; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
+.viewer-grid { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(280px,.8fr); gap:14px; align-items:stretch }
+.scene-card,.candidate-card,.spectrum-card { padding:17px }
+.card-heading { display:flex; align-items:center; justify-content:space-between; gap:12px }
+.method-chip,.count-chip { flex:none; border-radius:4px; padding:4px 8px; background:#eaf1f4; color:#315361; font-size:11px; font-variant-numeric:tabular-nums }
+.scene-toolbar { display:flex; gap:6px; margin:14px 0 10px }
+.scene-toolbar button { padding:6px 11px; font-size:12px }
+.scene-toolbar button[aria-pressed=true] { color:#fff; background:var(--accent); border-color:var(--accent) }
+.scene-frame { position:relative; min-height:300px; max-height:650px; display:grid; place-items:center; overflow:auto; background:#13242d; border-radius:5px }
+.scene-frame img { display:block; max-width:100%; max-height:650px; width:auto; height:auto; object-fit:contain; image-rendering:auto }
+#selected-box { position:absolute; z-index:2; border:2px solid #ffd36a; box-shadow:0 0 0 1px #172b38; pointer-events:none }
+.scene-caption,.muted { color:var(--muted); font-size:12px }
+.scene-caption { margin:8px 0 0 }
+.candidate-card { min-height:400px; display:flex; flex-direction:column }
+.muted { margin:6px 0 12px }
+.candidate-list { min-height:0; overflow:auto; max-height:540px; display:flex; flex-direction:column; gap:6px }
+.candidate { width:100%; display:grid; grid-template-columns:1fr auto; gap:3px 8px; text-align:left; padding:10px; border-color:#e0e7eb }
+.candidate strong { font-size:13px }
+.candidate span { color:var(--muted); font-size:11px }
+.candidate[aria-pressed=true] { border-color:var(--accent); background:#eef6f8; box-shadow:inset 3px 0 var(--accent) }
+.empty { color:var(--muted); font-size:13px; padding:18px 4px }
+.spectrum-card { margin-top:14px }
+.legend { display:flex; flex-wrap:wrap; gap:16px; margin:12px 0 5px; color:var(--muted); font-size:12px }
+.legend span { display:flex; align-items:center; gap:6px }
+.legend i { display:inline-block; width:19px; height:3px; border-radius:2px }
+.legend-object { background:#176b83 }
+.legend-background { background:#c47732 }
+.plot-frame { width:100%; overflow:hidden }
+#spectrum-plot { display:block; width:100%; height:auto; min-height:180px }
+.manifest-card { margin-top:14px; padding:13px 17px }
+.manifest-card summary { cursor:pointer; font-weight:650; font-size:13px }
+.manifest-card pre { max-height:360px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font-size:11px; color:#40535d }
+footer { display:flex; justify-content:space-between; gap:12px; padding:14px clamp(16px,4vw,56px); background:var(--deep); color:#a9c0c9; font-size:11px; letter-spacing:.05em }
+@media(max-width:900px) { .summary-grid { grid-template-columns:repeat(3,minmax(0,1fr)) } .viewer-grid { grid-template-columns:1fr } .candidate-card { min-height:0 } .candidate-list { max-height:260px } }
+@media(max-width:560px) { .topbar { flex-wrap:wrap; gap:8px 14px } .segment-tag { margin-left:0 } main { width:calc(100% - 18px); margin-top:10px } .receive-card { grid-template-columns:1fr; padding:15px } #packet-form { flex-direction:column; align-items:stretch } .summary-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px } .summary-grid article { padding:10px } .summary-grid strong { font-size:16px } .scene-card,.candidate-card,.spectrum-card { padding:12px } .scene-frame { min-height:210px } footer { flex-direction:column; gap:4px } }
