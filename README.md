@@ -10,33 +10,58 @@
 
 Необходимы:
 
-- Python 3.11;
+- Python 3.11 или новее (проект поддерживает `>=3.11,<4.0`; Python 3.12 подходит);
 - Poetry;
 - Git;
 - для GPU-режима — NVIDIA GPU и установленный драйвер NVIDIA.
 
 Если Poetry ещё не установлен, используйте [официальную инструкцию установки Poetry](https://python-poetry.org/docs/#installation).
 
-Клонируйте именно рабочую ветку приложения:
+Если проект ещё не склонирован, используйте короткий путь, например `C:\\hsrww_ascii`:
 
 ```bash
-git clone --branch feature/rww-web-app --single-branch https://github.com/pereyasl0v/hyperspectral_rww.git
-cd hyperspectral_rww
+cd /c
+git config --global core.longpaths true
+git clone --branch feature/rww-web-app --single-branch https://github.com/pereyasl0v/hyperspectral_rww.git hsrww_ascii
+cd /c/hsrww_ascii
 ```
 
-Создайте виртуальное окружение и установите основные зависимости проекта:
+Если папка проекта уже существует, **не запускайте `git clone` повторно**. Перейдите в корень существующего репозитория и проверьте ветку:
 
 ```bash
-poetry env use 3.11
+cd /c/hsrww_ascii
+git status --short --branch
+git switch feature/rww-web-app
+```
+
+Создайте отдельное Poetry-окружение для этой копии проекта и установите основные зависимости. Сначала посмотрите доступные версии Python:
+
+```bash
+py -0p
+```
+
+В проекте разрешён Python 3.11 и новее. Если установлен Python 3.12, используйте его:
+
+```bash
+# Если в терминале активировано старое виртуальное окружение:
+deactivate 2>/dev/null || true
+unset VIRTUAL_ENV
+
+poetry env use 3.12
 poetry install
 ```
 
-Проверьте, что Poetry использует нужную версию Python:
+Если установлен Python 3.11, вместо `3.12` можно указать `3.11`. Не выполняйте `poetry env use 3.11`, если Python 3.11 не установлен.
+
+Проверьте, что Poetry действительно использует окружение текущего проекта, а не окружение другой копии:
 
 ```bash
-poetry run python --version
 poetry env info --path
+poetry run python --version
+poetry run python -c "import sys; print(sys.executable)"
 ```
+
+Путь к Python не должен вести в старую папку другого проекта, например `hyperspectral_rww_final\\.venv`.
 
 ### 2. Установите поддержку MATLAB MAT (если нужна)
 
@@ -106,7 +131,13 @@ poetry run python web_app.py
 
 [http://127.0.0.1:8000](http://127.0.0.1:8000)
 
-Для остановки сервера нажмите `Ctrl+C` в терминале.
+Если порт 8000 занят или Windows запрещает привязку к нему (например, `WinError 10013`), запустите приложение на другом порту:
+
+```bash
+poetry run python web_app.py --port 8080
+```
+
+В этом случае откройте [http://127.0.0.1:8080](http://127.0.0.1:8080). Для остановки сервера нажмите `Ctrl+C` в терминале.
 
 ### 7. Включите GPU в интерфейсе
 
@@ -117,6 +148,42 @@ poetry run python web_app.py
 5. После расчёта проверьте сведения о фактическом вычислителе и времени обработки в результатах.
 
 GPU не требуется для запуска приложения. Если CUDA недоступна, можно выбрать CPU или оставить автоматический режим.
+
+
+## Диагностика Windows
+
+### Poetry использует окружение другой копии проекта
+
+Если команда `poetry run` показывает путь внутри старой папки `hyperspectral_rww_final`, хотя терминал открыт в `C:\\hsrww_ascii`, вероятно, активировано старое окружение. В Git Bash выполните:
+
+```bash
+deactivate 2>/dev/null || true
+unset VIRTUAL_ENV
+poetry env use 3.12
+poetry install
+poetry env info --path
+poetry run python -c "import sys; print(sys.executable)"
+```
+
+Укажите `3.11` вместо `3.12`, только если Python 3.11 установлен. Перед установкой CuPy и MAT-пакетов убедитесь, что `sys.executable` и `poetry env info --path` относятся к окружению текущей копии проекта.
+
+### CuPy обнаруживает видеокарту, но CUDA-проверка не проходит
+
+Если `gpu_available: false`, сохраните полный текст `gpu_error`. Для ошибки с отсутствующим заголовком CuPy `cupy/complex.cuh` дополнительно проверьте, откуда импортируется CuPy и существует ли заголовок в установленном пакете:
+
+```bash
+poetry run python -c "import sys, pathlib, cupy as cp; p=pathlib.Path(cp.get_include()); print('Python:', sys.executable); print('CuPy:', cp.__version__); print('CuPy module:', cp.__file__); print('include:', p); print('complex.cuh exists:', (p/'cupy'/'complex.cuh').exists()); cp.show_config()"
+```
+
+В выводе проверьте путь к Python, путь к модулю CuPy, каталог заголовков и версию NVRTC. Не переустанавливайте CUDA Toolkit и не меняйте драйвер наугад: сначала нужно убедиться, что используется правильное Poetry-окружение и что файл заголовка присутствует в установленном пакете CuPy.
+
+### Git сообщает `fatal: '$GIT_DIR' too big`
+
+Это ошибка ограничения длины пути Git/Windows. Не клонируйте репозиторий внутрь уже существующего репозитория. Используйте короткий путь, например `C:\\hsrww_ascii`, и включите поддержку длинных путей:
+
+```bash
+git config --global core.longpaths true
+```
 
 ## Возможности приложения
 
