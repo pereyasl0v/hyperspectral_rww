@@ -116,7 +116,7 @@ def _read_scipy(path: Path, variable: str | None, axis_order: str) -> MATData:
     try:
         from scipy.io import loadmat, whosmat
     except ImportError as error:
-        raise ValueError("Для чтения MAT-файлов версий 5–7.2 установите scipy: pip install scipy") from error
+        raise ValueError("Для чтения MAT-файлов версий 5–7.2 нужен SciPy. Выполните poetry install --with mat") from error
 
     info = whosmat(path)
     entries = [(name, shape, class_name not in ("cell", "struct", "char", "object"))
@@ -159,7 +159,7 @@ def _read_hdf5(path: Path, variable: str | None, axis_order: str) -> MATData:
     try:
         import h5py
     except ImportError as error:
-        raise ValueError("MAT-файл версии 7.3 требует h5py: pip install h5py") from error
+        raise ValueError("Для чтения MAT-файлов версии 7.3 нужен h5py. Выполните poetry install --with mat") from error
 
     with h5py.File(path, "r") as handle:
         datasets = list(_walk_hdf5(handle))
@@ -221,7 +221,7 @@ def read_mat_cube(path: str | Path, variable: str | None = None, axis_order: str
             return _read_hdf5(path, variable, axis_order)
         except (ImportError, OSError, ValueError) as hdf_error:
             if isinstance(scipy_error, ValueError) and (
-                "не найден" in str(scipy_error).lower() or "установите scipy" in str(scipy_error).lower()
+                "не найден" in str(scipy_error).lower() or isinstance(scipy_error.__cause__, ImportError)
             ):
                 raise scipy_error
             if isinstance(hdf_error, ValueError) and "h5py" in str(hdf_error).lower():

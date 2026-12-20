@@ -22,7 +22,9 @@ h5py = ">=3.10,<4.0"
 optional = true
 
 [tool.poetry.group.gpu.dependencies]
-cupy-cuda12x = { version = ">=14.2,<15.0", extras = ["ctk"] }
+cupy-cuda12x = ">=14.2,<15.0"
+# CUDA 12.8 Update 1 поддерживает имя архитектуры AMD64 в Windows.
+cuda-toolkit = { version = "12.8.1", extras = ["cublas", "cudart", "cufft", "curand", "cusolver", "cusparse", "nvrtc", "nvjitlink"] }
 
 [tool.poetry.group.dev.dependencies]
 pytest = ">=8.0,<9.0"
