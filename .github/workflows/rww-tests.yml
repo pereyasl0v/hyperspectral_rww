@@ -21,26 +21,31 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install dependencies
-        run: python -m pip install "numpy>=1.26,<3" "pillow>=10,<12" "scipy>=1.12,<2" "h5py>=3.10,<4"
+      - name: Install Poetry
+        uses: snok/install-poetry@v1
+        with:
+          version: '2.1.1'
+          virtualenvs-in-project: true
+      - name: Synchronize lock file
+        run: poetry lock
+      - name: Install project and MAT test dependencies
+        run: poetry install --with mat
       - name: Python checks
         run: |
-          python -m compileall -q main.py web_app.py mat_reader.py downlink.py spatial_resampling.py compute_backend.py
-          python -m unittest discover -s tests -p test_spatial_resampling.py
-          python -m unittest discover -s tests -p test_spectral_methods.py
-          python -m unittest discover -s tests -p test_mask_filters.py
-          python -m unittest discover -s tests -p test_downlink.py
-          python -m unittest discover -s tests -p test_mat_reader.py
-          python -m unittest discover -s tests -p test_web_app.py
+          poetry run python -m compileall -q main.py web_app.py mat_reader.py downlink.py spatial_resampling.py compute_backend.py
+          poetry run python -m unittest discover -s tests -p test_spatial_resampling.py
+          poetry run python -m unittest discover -s tests -p test_spectral_methods.py
+          poetry run python -m unittest discover -s tests -p test_mask_filters.py
+          poetry run python -m unittest discover -s tests -p test_downlink.py
+          poetry run python -m unittest discover -s tests -p test_mat_reader.py
+          poetry run python -m unittest discover -s tests -p test_web_app.py
+      - name: Install Chromium for browser smoke tests
+        run: poetry run python -m playwright install --with-deps chromium
+      - name: Browser UI checks
+        run: poetry run python -m unittest discover -s tests -p test_spatial_browser.py
       - name: JavaScript checks
         run: |
           node --check web/app.js
           node --check web/ground_viewer.js
           node --check web/preview.js
           node --test tests/test_preview.cjs
-      - name: Install Chromium for browser smoke tests
-        run: |
-          python -m pip install playwright
-          python -m playwright install --with-deps chromium
-      - name: Browser UI checks
-        run: python -m unittest discover -s tests -p test_spatial_browser.py
