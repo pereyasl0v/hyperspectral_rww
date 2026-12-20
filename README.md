@@ -32,6 +32,7 @@ cd /c/hsrww_ascii
 cd /c/hsrww_ascii
 git status --short --branch
 git switch feature/rww-web-app
+git pull --ff-only origin feature/rww-web-app
 ```
 
 Создайте отдельное Poetry-окружение для этой копии проекта. Сначала посмотрите доступные версии Python:
