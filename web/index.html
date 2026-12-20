@@ -7,7 +7,7 @@
   <script defer src="/viewport.js"></script><script defer src="/app.js"></script>
 </head>
 <body>
-<input type="file" id="source" accept=".rww" hidden>
+<input type="file" id="source" accept=".rww,.mat" hidden>
 <main id="workspace" data-tools-open="true">
   <section class="workbench" aria-label="Просмотр гиперспектрального изображения">
     <div id="frame">
@@ -26,7 +26,7 @@
           <button id="fullscreen" title="Полноэкранный режим">На весь экран</button>
         </fieldset>
         <div class="viewer-actions" role="group" aria-label="Действия с изображением">
-          <button type="button" id="browse" title="Открыть RWW-файл">Открыть файл</button>
+          <button type="button" id="browse" title="Открыть RWW или MATLAB MAT-файл">Открыть файл</button>
           <button type="button" id="tools-toggle" aria-controls="tools" aria-expanded="true" title="Показать или скрыть боковую панель (Ctrl+Alt+P)">Параметры</button>
       <button type="button" id="save-png" aria-label="Сохранить слой PNG" disabled title="Сохранить текущий слой целиком">PNG</button>
           <details class="info"><summary aria-label="Справка по просмотру" title="Справка по просмотру">i</summary><div class="info-body"><p id="file-info"></p><p>Щелчок — сигнатура пикселя. Перетаскивание — перемещение. Колесо и щипок — масштаб.</p><p>Стрелки — перемещение; + / − — масштаб; 1 — 1:1; 0 — целиком; W — по ширине. Enter — пиксель в центре.</p></div></details>
@@ -35,7 +35,7 @@
       </nav>
       <div id="viewport-area">
       <div id="stage" tabindex="0" role="region" aria-label="Изображение. Стрелки перемещают, плюс и минус масштабируют, ноль показывает изображение целиком, W вписывает по ширине.">
-        <canvas id="raster" hidden></canvas><i id="pixel-marker" hidden aria-hidden="true"></i><span id="empty">Перетащите сюда RWW-файл</span>
+        <canvas id="raster" hidden></canvas><i id="pixel-marker" hidden aria-hidden="true"></i><span id="empty">Перетащите сюда RWW- или MAT-файл</span>
       </div>
       <button type="button" id="chart" hidden aria-expanded="false" aria-label="Развернуть спектральную сигнатуру" title="Развернуть спектральную сигнатуру">
         <span class="chart-head"><span id="spectrum-title">Спектральная сигнатура</span><span id="spectrum-action" aria-hidden="true">⤢</span></span>
@@ -97,6 +97,7 @@
           <label for="result-view">Результаты анализа</label>
           <select id="result-view"><option value="">Выбрать изображение…</option>
             <option value="mean">Среднее изображение</option>
+            <option id="result-ground-truth" value="ground_truth" disabled>Эталонная разметка · Ground Truth</option>
             <optgroup label="Махаланобис"><option id="result-global-score" value="distance" disabled>Квадрат расстояния Махаланобиса</option><option id="result-global-mask" value="mask" disabled>Маска · Махаланобис</option><option id="result-global-filtered" value="filtered" disabled>После фильтрации · Махаланобис</option></optgroup>
             <optgroup label="Локальный RX"><option id="result-local-score" value="local_rx_distance" disabled>Локальный RX · D²</option><option id="result-local-mask" value="local_rx_mask" disabled>Маска · локальный RX</option><option id="result-local-filtered" value="local_rx_filtered" disabled>После фильтрации · локальный RX</option></optgroup>
             <optgroup label="Спектральный угол SAM"><option id="result-sam-score" value="sam_distance" disabled>SAM · угол, рад</option><option id="result-sam-mask" value="sam_mask" disabled>Маска отличий · SAM</option><option id="result-sam-filtered" value="sam_filtered" disabled>После фильтрации · SAM</option></optgroup></select>
@@ -319,6 +320,21 @@
         <div class="file-summary"><p id="file-title">Файл не выбран</p><p id="geometry-info" class="panel-context note">Файл не открыт.</p></div>
         <button type="button" class="wide" id="file-browse">Открыть другой файл</button>
         <div id="file-profile"><label>Профиль<select name="geometry" id="preset"><option value="auto">Из заголовка RWW</option><option value="1392,128">1392 × 128</option><option value="696,64">696 × 64</option><option value="custom">Свои размеры</option></select></label></div>
+        <details class="file-mat-options">
+          <summary>Дополнительные параметры MAT</summary>
+          <label>Имя переменной куба (необязательно)<input id="mat-variable" name="mat_variable" type="text" placeholder="автоматический выбор"></label>
+          <label>Порядок осей
+            <select id="mat-axis-order" name="mat_axis_order">
+              <option value="yxk">Y × X × K — пространственные оси, затем каналы</option>
+              <option value="kyx">K × Y × X — каналы, затем пространственные оси</option>
+              <option value="ykx">Y × K × X</option>
+              <option value="xyk">X × Y × K</option>
+              <option value="xky">X × K × Y</option>
+              <option value="kxy">K × X × Y</option>
+            </select>
+          </label>
+          <p class="note">По умолчанию используется Y × X × K. Если куб отображается с неверной геометрией, выберите фактический порядок осей из MAT-файла.</p>
+        </details>
         <fieldset id="manual" hidden disabled><div class="pair"><label>Ширина X<input id="x" name="x" type="number" min="1" value="1392" required></label><label>Каналы K<input id="k" name="k" type="number" min="2" value="128" required></label></div>
         <label>Заголовок, байт<input name="header" type="number" min="0" value="1024" required></label></fieldset>
         </div><div class="panel-footer"><button class="wide" type="submit" id="reopen" disabled>Применить к файлу</button></div>

@@ -493,3 +493,51 @@ class WebAnalysisTests(unittest.TestCase):
             with self.subTest(query=invalid), self.assertRaises(HTTPError) as error:
                 self.request("/spatial-plan?" + invalid)
             self.assertEqual(error.exception.code, 400)
+
+    def test_mat_preview_analysis_ground_truth_and_downlink(self):
+        from scipy.io import savemat
+
+        rng = np.random.default_rng(20261220)
+        cube = rng.integers(10, 200, size=(12, 14, 5), dtype=np.uint16)
+        cube[4:7, 6:9] = np.array([250, 2, 245, 5, 230], dtype=np.uint16)
+        ground_truth = np.zeros((12, 14), dtype=np.uint8)
+        ground_truth[4:7, 6:9] = 1
+        buffer = io.BytesIO()
+        savemat(buffer, {"data": cube, "map": ground_truth})
+        body = buffer.getvalue()
+
+        preview_request = Request(self.url + "/mat-preview", data=body,
+                                  headers={"X-RWW-Client": "web"})
+        with urlopen(preview_request, timeout=30) as response:
+            meta = json.loads(response.headers["X-MAT-Meta"])
+            preview = np.frombuffer(response.read(), dtype="<f4").reshape(meta["y"], meta["x"], meta["k"])
+        self.assertEqual((meta["y"], meta["x"], meta["k"]), cube.shape)
+        self.assertEqual(meta["input_format"], "mat")
+        self.assertEqual(meta["variable"], "data")
+        self.assertEqual(meta["axis_order"], "yxk")
+        self.assertTrue(meta["ground_truth_available"])
+        self.assertEqual(meta["ground_truth_variable"], "map")
+        np.testing.assert_allclose(preview, cube.astype(np.float32))
+
+        result = json.loads(self.request("/analyze?format=mat&method=global_rx&anomaly=80", body))
+        self.assertEqual((result["y"], result["x"], result["k"]), cube.shape)
+        self.assertEqual(result["input_format"], "mat")
+        self.assertEqual(result["encoding"], "MAT")
+        self.assertEqual(result["input_config"]["variable"], "data")
+        self.assertEqual(result["ground_truth"]["variable"], "map")
+        self.assertEqual(result["ground_truth"]["positive_pixels"], 9)
+        self.assertEqual(result["ground_truth"]["image"], "ground_truth.png")
+        with Image.open(io.BytesIO(self.request(result["base"] + "ground_truth.png"))) as image:
+            self.assertEqual(image.size, (14, 12))
+            self.assertEqual(int((np.asarray(image) > 0).sum()), 9)
+
+        with ZipFile(io.BytesIO(self.request(result["base"] + "archive.zip"))) as bundle:
+            labels = np.load(io.BytesIO(bundle.read("ground_truth.npy")), allow_pickle=False)
+            np.testing.assert_array_equal(labels, ground_truth)
+            active = np.load(io.BytesIO(bundle.read("ground_truth_active.npy")), allow_pickle=False)
+            np.testing.assert_array_equal(active, ground_truth != 0)
+
+        key = result["base"].split("/")[2]
+        exported = json.loads(self.request(f"/downlink-export?result={key}&margin=2", b""))
+        self.assertGreater(exported["candidate_count"], 0)
+        self.assertEqual(exported["spectral_channels"], 5)

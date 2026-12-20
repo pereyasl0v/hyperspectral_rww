@@ -16,6 +16,7 @@ from mahalanobis.image_saver import save_anomaly_overlay, save_distance_map, sav
 from mahalanobis.mean_spectrum import calculate_mean_spectrum
 from mahalanobis.overlay import highlight_anomalies
 from rww_reader import RWWConfig, read_rww
+from mat_reader import MATConfig, read_mat_cube
 from spectral_methods import local_rx_map, spectral_angle_map
 from local_contrast import CONTRASTS, CONTROLS, contrast_map, uses_window, validate_method
 from compute_backend import cpu_worker_count
@@ -33,7 +34,12 @@ ANOMALY_PERCENTILE = 98.0
 
 
 def load_rww_cube(path, config=None):
-    """Единое декодирование RWW для просмотра и анализа."""
+    """Единое декодирование RWW или MATLAB MAT в кубе [Y, X, K]."""
+    path = Path(path)
+    if path.suffix.lower() == ".mat":
+        variable = getattr(config, "variable", None)
+        axis_order = getattr(config, "axis_order", "yxk")
+        return read_mat_cube(path, variable=variable, axis_order=axis_order).cube
     rww = read_rww(path, config)
     config = rww.config
     frames = split_frames(rww.payload, config.x_size, config.k_size)
@@ -41,7 +47,8 @@ def load_rww_cube(path, config=None):
     return frames_to_cube(frames, config.x_size, config.k_size)
 
 
-def analyze_rww(path: Path, output: Path, config: RWWConfig | None = None, *,
+def analyze_rww(path: Path, output: Path, config: RWWConfig | MATConfig | None = None, *,
+                cube_override: np.ndarray | None = None,
                 lower: float = LOWER_PERCENTILE, upper: float = UPPER_PERCENTILE,
                 anomaly: float = ANOMALY_PERCENTILE,
                 preview: tuple[int, int, int] | None = None,
@@ -54,7 +61,7 @@ def analyze_rww(path: Path, output: Path, config: RWWConfig | None = None, *,
     if not 0 <= lower < upper <= 100 or not 0 < anomaly < 100:
         raise ValueError("Проверьте границы процентилей")
     validate_method(method, reference, inner, outer, bands)
-    cube = load_rww_cube(path, config)
+    cube = np.asarray(cube_override) if cube_override is not None else load_rww_cube(path, config)
     spatial_metadata = None
     if spatial is not None:
         cube, spatial_metadata = resample_cube(cube, *spatial)

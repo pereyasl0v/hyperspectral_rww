@@ -4,6 +4,7 @@ const source = byId("source");
 let selectedLayer = "channel";
 const derived = {
   mean: "visualization/mean_spectrum.png",
+  ground_truth: "ground_truth.png",
   distance: "mahalanobis/mahalanobis_distance.png",
   mask: "mahalanobis/mahalanobis_anomalies_red.png",
   local_rx_distance: "local_rx/score.png", local_rx_mask: "local_rx/anomalies.png",
@@ -193,10 +194,12 @@ function layerMethod(layer) {
   return resultMethods.find(([, method]) => layer.startsWith(method + "_"))?.[1] ?? "global_rx";
 }
 function analysisForLayer(layer) {
+  if (layer === "ground_truth") return active?.analysis?.ground_truth?.image ? active.analysis : null;
   const method = layerMethod(layer);
   return layer === "mean" ? active.analysis : active.analyses?.[method];
 }
 function syncResults() {
+  byId("result-ground-truth").disabled = !active?.analysis?.ground_truth?.image;
   for (const [prefix, method] of resultMethods) {
     byId("result-" + prefix + "-score").disabled = byId("result-" + prefix + "-mask").disabled = !active?.analyses?.[method];
     byId("result-" + prefix + "-filtered").disabled = !active?.analyses?.[method]?.filtered;
@@ -447,7 +450,8 @@ function render() {
       const output = analysisForLayer(selectedLayer);
       if (!output) return;
       const image = new Image();
-      const label = selectedLayer === "mean" ? "Среднее изображение" : output.label;
+      const label = selectedLayer === "ground_truth" ? "Эталонная разметка" :
+        selectedLayer === "mean" ? "Среднее изображение" : output.label;
       image.onload = () => { if (layerRequest === id) display(image, label); };
       image.onerror = () => { if (layerRequest === id) showStatus("Результат недоступен. Повторите анализ.", true); };
       image.src = output.base + derived[selectedLayer];
@@ -498,12 +502,33 @@ async function openFile(file, title, version) {
   showStatus("Открываем изображение…");
   try {
     const params = new URLSearchParams(new FormData(byId("geometry-form")));
-    params.set("view", "reference");
-    const bytes = new Uint8Array(await file.slice(0, 32).arrayBuffer());
-    const prefix = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
-    const meta = await requestJson("/validate?" + params + "&size=" + file.size + "&prefix=" + prefix);
+    let meta, previewFile = null;
+    if (/\.mat$/i.test(file.name)) {
+      const response = await fetch("/mat-preview?" + params, {
+        method:"POST", headers:{"X-RWW-Client":"web"}, body:file
+      });
+      if (!response.ok) {
+        let payload = {};
+        try { payload = await response.json(); } catch {}
+        throw new Error(payload.error || "Не удалось прочитать MATLAB MAT-файл.");
+      }
+      meta = JSON.parse(response.headers.get("X-MAT-Meta") || "{}");
+      previewFile = await response.blob();
+      if (!meta.x || !meta.y || !meta.k || previewFile.size !== meta.x * meta.y * meta.k * 4)
+        throw new Error("Сервер вернул неполный гиперспектральный куб MAT.");
+      params.set("format", "mat");
+      params.set("mat_variable", meta.variable);
+      params.set("mat_axis_order", meta.axis_order);
+    } else {
+      params.set("view", "reference");
+      const bytes = new Uint8Array(await file.slice(0, 32).arrayBuffer());
+      const prefix = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+      meta = await requestJson("/validate?" + params + "&size=" + file.size + "&prefix=" + prefix);
+      params.set("format", "rww");
+    }
     if (version !== generation) return;
-    active = { file, meta, originalMeta: meta, params, analyses: {}, controller: new AbortController(), analyzing: false, visible: false };
+    active = { file, previewFile, basePreviewFile:previewFile, meta, originalMeta:meta, params,
+      analyses:{}, controller:new AbortController(), analyzing:false, visible:false };
     const compute = meta.compute || {};
     byId("compute-gpu-option").disabled = !compute.gpu_available;
     byId("compute-backend").value = "auto";
@@ -514,14 +539,17 @@ async function openFile(file, title, version) {
     updateSpatialInfo();
     if (spatialEdited) refreshSpatialDraft();
     syncResults();
-    byId("file-info").textContent = (meta.bits_per_sample + " бит на отсчёт") + " · " +
+    const formatLabel = meta.input_format === "mat" ? "MAT · переменная " + meta.variable : meta.bits_per_sample + " бит на отсчёт";
+    const groundTruthLabel = meta.ground_truth_available ? " · Ground Truth: " + meta.ground_truth_variable : "";
+    byId("file-info").textContent = formatLabel + " · " +
       meta.x + " × " + meta.y + " пикс. · Каналов: " + meta.k + " · " +
-      (file.size / 1024 ** 2).toLocaleString("ru-RU", { maximumFractionDigits: 1 }) + " МиБ";
+      (file.size / 1024 ** 2).toLocaleString("ru-RU", { maximumFractionDigits: 1 }) + " МиБ" + groundTruthLabel;
     byId("layers").disabled = byId("layers").hidden = false;
     byId("contrast-controls").disabled = false;
     byId("image-empty").hidden = true;
     byId("analysis-status").textContent = "";
-    byId("geometry-info").textContent = meta.x + " × " + meta.y + " пикс. · " + meta.k + " каналов · " + meta.bits_per_sample + " бит на отсчёт";
+    byId("geometry-info").textContent = meta.x + " × " + meta.y + " пикс. · " + meta.k + " каналов · " +
+      (meta.input_format === "mat" ? "MATLAB MAT · " : "") + meta.bits_per_sample + " бит на отсчёт";
     byId("band-max").textContent = meta.k;
     byId("band").max = byId("band-slider").max = meta.k;
     const [band, black, white] = meta.preview ?? [1, 0, meta.packed12 ? 4095 : 255];
@@ -582,7 +610,7 @@ function syncPanelContext() {
     : !raw ? "Контраст карты или маски фиксирован. Выберите канал или RGB во вкладке «Вид»."
     : selectedLayer === "rgb" ? "RGB · процентили применяются отдельно к каждой компоненте."
     : "Спектральный канал · настройки меняют только отображение.";
-  byId("analysis-context").textContent = !ready ? "Откройте RWW-файл для анализа."
+  byId("analysis-context").textContent = !ready ? "Откройте гиперспектральный файл для анализа."
     : methods.length ? "Готовых карт: " + methods.length + ". Порог и фильтры настраиваются без повторного анализа."
     : "Выберите метод и рассчитайте карту активного куба.";
   byId("mask-context").textContent = !output ? "Сначала рассчитайте карту во вкладке «Анализ»."
@@ -603,7 +631,8 @@ function updateSpatialInfo() {
   const f = formatSpatial, shape = values => values.map(f).join(" × ");
   const put = (id, value) => { byId("spatial-" + id).textContent = value; };
   byId("spatial-active").setAttribute("data-mode", applied ? "coarse" : "original");
-  put("active-mode", applied ? "Укрупнённый · " + f(applied.target_gsd_m) + " м/пикс." : meta ? "Исходный RWW" : "Файл не открыт");
+  put("active-mode", applied ? "Укрупнённый · " + f(applied.target_gsd_m) + " м/пикс."
+    : meta ? (meta.input_format === "mat" ? "Исходный MAT" : "Исходный RWW") : "Файл не открыт");
   put("active-shape", meta ? "Y × X × K: " + shape(applied?.result_shape_yxk || [meta.y,meta.x,meta.k]) + (applied ? " · float32" : " · RAW" + meta.bits_per_sample) : "—");
   const values = draftValues(), valid = v => Number.isFinite(v) && v > 0;
   const gx = meta && valid(values[0]) ? 0.38 * (values[0]/1000) : NaN;
@@ -694,8 +723,11 @@ function switchSpatial(current, params, plan, blob) {
   const layer = selectedLayer === "channel" ? "channel" : "rgb";
   const fileInfo = byId("file-info").textContent.split(" · GSD ")[0];
   reset();
+  const basePreviewFile = current.basePreviewFile || null;
   active = {file:current.file, originalMeta, meta, params, spatial:plan,
-    previewFile:blob, draft:plan ? {key:spatialFields.map(id => Number(params.get(id))).join("|"),plan} : draft, analyses:{}, controller:new AbortController(), analyzing:false, visible:false};
+    previewFile:plan ? blob : basePreviewFile, basePreviewFile,
+    draft:plan ? {key:spatialFields.map(id => Number(params.get(id))).join("|"),plan} : draft,
+    analyses:{}, controller:new AbortController(), analyzing:false, visible:false};
   selectedLayer = layer;
   byId("file-info").textContent = fileInfo + (plan
     ? " · GSD " + formatSpatial(plan.target_gsd_m) + " м · " + meta.x + " × " + meta.y + " пикс. (float32)" : "");
@@ -903,7 +935,7 @@ byId("mode-rgb").onclick = () => { selectedLayer = "rgb"; render(); };
 byId("result-view").onchange = e => {
   if (e.target.value) {
     selectedLayer = e.target.value;
-    if (selectedLayer !== "mean") {
+    if (selectedLayer !== "mean" && selectedLayer !== "ground_truth") {
       byId("mask-method").value = layerMethod(selectedLayer);
       loadMaskSettings(analysisForLayer(selectedLayer));
       invalidateDownlink("Выбран другой результат. Сформируйте пакет для этой маски.", false);
@@ -1002,7 +1034,7 @@ byId("band-slider").oninput = e => {
   timer = setTimeout(render, 70);
 };
 byId("save-png").onclick = () => {
-  const filename = active.file.name.replace(/\.rww$/i, "") + " - " + byId("layer-name").textContent + ".png";
+  const filename = active.file.name.replace(/\.(?:rww|mat)$/i, "") + " - " + byId("layer-name").textContent + ".png";
   byId("raster").toBlob(blob => {
     if (!blob) return;
     const a = document.createElement("a");
