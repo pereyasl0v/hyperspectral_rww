@@ -1,187 +1,77 @@
-# Hyperspectral RWW
+# Hyperspectral RWW · запуск на GPU NVIDIA
 
-Локальное веб-приложение для просмотра и анализа гиперспектральных данных RWW и MATLAB MAT, выделения спектрально отличающихся участков и моделирования передачи отобранных данных с борта космического аппарата на Землю.
+Для Windows x64, Git Bash, Python 3.12 и Poetry 2. Нужен драйвер NVIDIA с поддержкой CUDA 12.8 или новее. Библиотеки CUDA 12.8.1 устанавливает Poetry.
 
-## Запуск с NVIDIA GPU (CUDA)
+## 1. Откройте проект
 
-Ниже — полный порядок запуска в окружении **Poetry**. Все зависимости проекта описаны в `pyproject.toml` и устанавливаются командами `poetry lock` и `poetry install`; отдельные pip-файлы для зависимостей проекта не используются.
-
-### 1. Подготовьте окружение
-
-Необходимы:
-
-- Python 3.11 или новее (проект поддерживает `>=3.11,<4.0`; Python 3.12 подходит);
-- Poetry;
-- Git;
-- для GPU-режима — NVIDIA GPU и установленный драйвер NVIDIA.
-
-Если Poetry ещё не установлен, используйте [официальную инструкцию установки Poetry](https://python-poetry.org/docs/#installation).
-
-Если проект ещё не склонирован, используйте короткий путь, например `C:\\hsrww_ascii`:
-
-```bash
-cd /c
-git config --global core.longpaths true
-git clone --branch feature/rww-web-app --single-branch https://github.com/pereyasl0v/hyperspectral_rww.git hsrww_ascii
-cd /c/hsrww_ascii
-```
-
-Если папка проекта уже существует, **не запускайте `git clone` повторно**. Перейдите в корень существующего репозитория и проверьте ветку:
+Откройте новое окно Git Bash без активного окружения. Если проект уже есть в `C:\hsrww_ascii`, выполните
 
 ```bash
 cd /c/hsrww_ascii
-git status --short --branch
 git switch feature/rww-web-app
 git pull --ff-only origin feature/rww-web-app
 ```
 
-Создайте отдельное Poetry-окружение для этой копии проекта. Сначала посмотрите доступные версии Python:
+Если Git сообщает о локальных изменениях в `poetry.lock` после прежнего запуска `poetry lock`, сохраните их командой `git stash push -m "local lock before CUDA update" -- poetry.lock` и повторите `git pull --ff-only origin feature/rww-web-app`. Оставьте новую версию `poetry.lock` из репозитория.
+
+<details>
+<summary>Если скачиваете проект впервые</summary>
 
 ```bash
-py -0p
+cd /c
+git clone --branch feature/rww-web-app --single-branch https://github.com/pereyasl0v/hyperspectral_rww.git hsrww_ascii
+cd /c/hsrww_ascii
 ```
 
-В проекте разрешён Python 3.11 и новее. Если установлен Python 3.12, выполните в Git Bash:
+</details>
 
-```bash
-# Выйти из старого активного окружения, если оно есть
-deactivate 2>/dev/null || true
-unset VIRTUAL_ENV
-export POETRY_VIRTUALENVS_IGNORE_VIRTUALENVS=true
-
-# Хранить окружение внутри текущего проекта: C:\\hsrww_ascii\\.venv
-poetry config virtualenvs.in-project true --local
-poetry env use 3.12
-```
-
-Если установлен Python 3.11, вместо `3.12` укажите `3.11`. Не выбирайте версию, которой нет в выводе `py -0p`.
-
-Проверьте путь **до установки пакетов**:
-
-```bash
-poetry env info --path
-poetry run python -c "import sys; print(sys.executable)"
-```
-
-Оба пути должны относиться к текущей папке проекта, например `C:\\hsrww_ascii\\.venv`. Если видите `hyperspectral_rww_final\\.venv`, остановитесь: используется старое окружение.
-
-### Установите зависимости проекта через Poetry
-
-Все зависимости описаны в `pyproject.toml` и фиксируются в `poetry.lock`. Отдельные `requirements.txt` для установки проекта не используются.
-
-После обновления `pyproject.toml` один раз синхронизируйте lock-файл и установите нужные группы:
-
-```bash
-poetry lock
-poetry install --with mat,gpu
-```
-
-Группы:
-- `mat` — SciPy и h5py для чтения MATLAB MAT;
-- `gpu` — CuPy для CUDA 12.x и необходимые CUDA-компоненты;
-- `dev` — инструменты разработки и браузерных тестов.
-
-Для работы только с RWW на CPU достаточно `poetry install`. Для MAT без GPU — `poetry install --with mat`. Для GPU без MAT — `poetry install --with gpu`. Для полного набора, включая MAT и GPU, используйте `poetry install --with mat,gpu`.
-
-### 2. Проверьте драйвер NVIDIA
-
-В терминале выполните:
+## 2. Проверьте драйвер и окружение
 
 ```bash
 nvidia-smi
-```
-
-Убедитесь, что команда видит вашу видеокарту. В верхней части вывода будет указана поддерживаемая драйвером версия CUDA — поле `CUDA Version`.
-
-Важно: это версия CUDA, которую поддерживает установленный драйвер, а не обязательно версия отдельно установленного CUDA Toolkit. Для выбора пакета CuPy ориентируйтесь на совместимость драйвера.
-
-### 3. CuPy и CUDA уже устанавливаются Poetry
-
-Для конфигурации с CUDA 12.x пакет `cupy-cuda12x` и extra `ctk` указаны в необязательной группе `gpu` файла `pyproject.toml`. Поэтому после команды `poetry install --with mat,gpu` отдельно устанавливать CuPy через pip не нужно. Extra `ctk` добавляет согласованные CUDA-компоненты; обычно достаточно совместимого драйвера NVIDIA, полный CUDA Toolkit отдельно устанавливать не требуется.
-
-Для другой ветки CUDA нужно согласованно изменить зависимость `cupy-cuda12x` в группе `gpu` на соответствующий пакет CuPy и пересоздать `poetry.lock`. Не устанавливайте два варианта CuPy одновременно.
-
-### 4. Проверьте, что приложение действительно видит GPU
-
-Выполните проверку из корня проекта:
-
-```bash
-poetry run python -c "import json; from compute_backend import compute_info; print(json.dumps(compute_info(), ensure_ascii=False, indent=2))"
-```
-
-При успешной настройке в выводе должны быть:
-
-- `"gpu_available": true`;
-- название NVIDIA GPU в `gpu_name`;
-- объём свободной и общей видеопамяти.
-
-Проверка вызывает тот же CUDA-тест, который используется приложением: проверяются не только импорт CuPy и обнаружение устройства, но и операции, необходимые вычислительным алгоритмам.
-
-Если `gpu_available` равно `false`, посмотрите поле `gpu_error`. Оно содержит причину, по которой CUDA-проверка не прошла. Для диагностики проверьте `cupy.show_config()` и наличие `complex.cuh` командой ниже. В CuPy 14 нельзя использовать предложенный ранее вызов `cupy.get_include()` — он отсутствует в API. При отсутствии рабочей CUDA приложение остаётся доступным в CPU-режиме.
-
-### 5. Запустите веб-приложение
-
-```bash
-poetry run python web_app.py
-```
-
-Откройте в браузере:
-
-[http://127.0.0.1:8000](http://127.0.0.1:8000)
-
-Если порт 8000 занят или Windows запрещает привязку к нему (например, `WinError 10013`), запустите приложение на другом порту:
-
-```bash
-poetry run python web_app.py --port 8080
-```
-
-В этом случае откройте [http://127.0.0.1:8080](http://127.0.0.1:8080). Для остановки сервера нажмите `Ctrl+C` в терминале.
-
-### 6. Включите GPU в интерфейсе
-
-1. Откройте RWW- или MAT-файл.
-2. Перейдите во вкладку **Анализ**.
-3. Для поддерживаемых локальных контрастов выберите вычислитель **GPU NVIDIA**. Ускорение реализовано для LSC и робастных вариантов RLSC/MAD.
-4. Либо оставьте режим **Автоматически**: GPU будет выбрана для изображений от 65 536 пикселей, если CUDA прошла проверку. В остальных случаях используется многопоточный CPU.
-5. После расчёта проверьте сведения о фактическом вычислителе и времени обработки в результатах.
-
-GPU не требуется для запуска приложения. Если CUDA недоступна, можно выбрать CPU или оставить автоматический режим.
-
-
-## Диагностика Windows
-
-### Poetry использует окружение другой копии проекта
-
-Если команда `poetry run` показывает путь внутри старой папки `hyperspectral_rww_final`, хотя терминал открыт в `C:\\hsrww_ascii`, вероятно, активировано старое окружение. В Git Bash выполните:
-
-```bash
-deactivate 2>/dev/null || true
-unset VIRTUAL_ENV
+poetry config virtualenvs.in-project true --local
 poetry env use 3.12
-poetry install
 poetry env info --path
-poetry run python -c "import sys; print(sys.executable)"
 ```
 
-Укажите `3.11` вместо `3.12`, только если Python 3.11 установлен. Перед установкой CuPy и MAT-пакетов убедитесь, что `sys.executable` и `poetry env info --path` относятся к окружению текущей копии проекта.
+Убедитесь, что в таблице видна видеокарта, а путь окружения совпадает с `C:\hsrww_ascii\.venv`.
 
-### CuPy обнаруживает видеокарту, но CUDA-проверка не проходит
-
-Если `gpu_available: false`, сохраните полный текст `gpu_error`. Для ошибки с отсутствующим заголовком CuPy `cupy/complex.cuh` дополнительно проверьте, откуда импортируется CuPy и существует ли заголовок в установленном пакете:
+## 3. Установите зависимости
 
 ```bash
-poetry run python -c "import sys, pathlib, cupy as cp; root=pathlib.Path(cp.__file__).resolve().parent; print('Python:', sys.executable); print('CuPy:', cp.__version__); print('CuPy module:', cp.__file__); print('complex.cuh:', list(root.rglob('complex.cuh'))); cp.show_config()"
+poetry install --with mat,gpu
 ```
 
-В выводе проверьте путь к Python, путь к модулю CuPy, каталог заголовков и версию NVRTC. Не переустанавливайте CUDA Toolkit и не меняйте драйвер наугад: сначала нужно убедиться, что используется правильное Poetry-окружение и что файл заголовка присутствует в установленном пакете CuPy.
+Poetry возьмёт версии из `poetry.lock`. При первой установке CUDA загрузятся восемь пакетов `nvidia-*-cu12`.
 
-### Git сообщает `fatal: '$GIT_DIR' too big`
-
-Это ошибка ограничения длины пути Git/Windows. Не клонируйте репозиторий внутрь уже существующего репозитория. Используйте короткий путь, например `C:\\hsrww_ascii`, и включите поддержку длинных путей:
+## 4. Проверьте вычисления на GPU
 
 ```bash
-git config --global core.longpaths true
+poetry run python -c "from compute_backend import compute_info; print(compute_info())"
 ```
+
+Дождитесь `'gpu_available': True` и названия видеокарты в `gpu_name`. Приложение проверяет вычисления на GPU, включая медиану и MAD.
+
+Если результат `False`, посмотрите `gpu_error` и выполните `poetry run python -c "import cupy; cupy.show_config()"`. При ошибках поиска DLL проверьте путь из шага 2 и повторите шаг 3 с актуальным `poetry.lock`.
+
+## 5. Запустите приложение
+
+```bash
+poetry run python web_app.py --port 0
+```
+
+Откройте адрес из строки **Откройте** в терминале. Windows сама выберет свободный порт, даже если доступ к порту 8000 запрещён. Для остановки нажмите **Ctrl+C**.
+
+## 6. Выберите GPU в приложении
+
+Откройте файл RWW или MAT. На вкладке **Анализ** выберите LSC или RLSC/MAD, затем **Вычислитель → GPU · NVIDIA CUDA**. Нажмите **Рассчитать** и проверьте вычислитель в результатах.
+
+При следующих запусках из папки проекта достаточно шага 5 и выбора GPU в интерфейсе.
+
+[Подробное руководство по форматам, методам анализа и экспорту](docs/guide.md)
+
+<details>
+<summary>Возможности приложения и ограничения модели</summary>
 
 ## Возможности приложения
 
@@ -225,4 +115,4 @@ git config --global core.longpaths true
 - Сетка длин волн 490–1000 нм задана равномерно как допущение, а не инструментальная калибровка. Укрупнение GSD не моделирует оптику и шум спутникового прибора.
 - Маска обозначает спектрально отличающиеся участки, а не подтверждённые классы объектов. Сокращение объёма оценивается по фактическому размеру ZIP; радиоканал и его задержки не моделируются.
 
-[Подробное техническое руководство: форматы RWW и MAT, формулы методов, параметры обработки, экспорт и тестирование](docs/guide.md).
+</details>
