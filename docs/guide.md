@@ -8,6 +8,7 @@
 
 ```bash
 poetry lock
+poetry lock
 poetry install --with mat,gpu
 poetry run python web_app.py
 ```
