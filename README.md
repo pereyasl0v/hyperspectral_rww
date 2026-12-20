@@ -34,44 +34,53 @@ git status --short --branch
 git switch feature/rww-web-app
 ```
 
-Создайте отдельное Poetry-окружение для этой копии проекта и установите основные зависимости. Сначала посмотрите доступные версии Python:
+Создайте отдельное Poetry-окружение для этой копии проекта. Сначала посмотрите доступные версии Python:
 
 ```bash
 py -0p
 ```
 
-В проекте разрешён Python 3.11 и новее. Если установлен Python 3.12, используйте его:
+В проекте разрешён Python 3.11 и новее. Если установлен Python 3.12, выполните в Git Bash:
 
 ```bash
-# Если в терминале активировано старое виртуальное окружение:
+# Выйти из старого активного окружения, если оно есть
 deactivate 2>/dev/null || true
 unset VIRTUAL_ENV
+export POETRY_VIRTUALENVS_IGNORE_VIRTUALENVS=true
 
+# Хранить окружение внутри текущего проекта: C:\\hsrww_ascii\\.venv
+poetry config virtualenvs.in-project true --local
 poetry env use 3.12
-poetry install
 ```
 
-Если установлен Python 3.11, вместо `3.12` можно указать `3.11`. Не выполняйте `poetry env use 3.11`, если Python 3.11 не установлен.
+Если установлен Python 3.11, вместо `3.12` укажите `3.11`. Не выбирайте версию, которой нет в выводе `py -0p`.
 
-Проверьте, что Poetry действительно использует окружение текущего проекта, а не окружение другой копии:
+Проверьте путь **до установки пакетов**:
 
 ```bash
 poetry env info --path
-poetry run python --version
 poetry run python -c "import sys; print(sys.executable)"
 ```
 
-Путь к Python не должен вести в старую папку другого проекта, например `hyperspectral_rww_final\\.venv`.
+Оба пути должны относиться к текущей папке проекта, например `C:\\hsrww_ascii\\.venv`. Если видите `hyperspectral_rww_final\\.venv`, остановитесь: используется старое окружение.
 
-### 2. Установите поддержку MATLAB MAT (если нужна)
+### Установите зависимости проекта через Poetry
 
-Для чтения MAT-файлов версий 5–7.3 установите дополнительные библиотеки:
+Все зависимости описаны в `pyproject.toml` и фиксируются в `poetry.lock`. Отдельные `requirements.txt` для установки проекта не используются.
+
+После обновления `pyproject.toml` один раз синхронизируйте lock-файл и установите нужные группы:
 
 ```bash
-poetry run python -m pip install -r requirements-mat.txt
+poetry lock
+poetry install --with mat,gpu
 ```
 
-Для работы только с RWW этот шаг можно пропустить.
+Группы:
+- `mat` — SciPy и h5py для чтения MATLAB MAT;
+- `gpu` — CuPy для CUDA 12.x и необходимые CUDA-компоненты;
+- `dev` — инструменты разработки и браузерных тестов.
+
+Для работы только с RWW на CPU достаточно `poetry install`. Для MAT без GPU — `poetry install --with mat`. Для GPU без MAT — `poetry install --with gpu`. Для полного набора, включая MAT и GPU, используйте `poetry install --with mat,gpu`.
 
 ### 3. Проверьте драйвер NVIDIA
 
@@ -85,23 +94,11 @@ nvidia-smi
 
 Важно: это версия CUDA, которую поддерживает установленный драйвер, а не обязательно версия отдельно установленного CUDA Toolkit. Для выбора пакета CuPy ориентируйтесь на совместимость драйвера.
 
-### 4. Установите CuPy для своей ветки CUDA
+### 4. CuPy и CUDA уже устанавливаются Poetry
 
-Выберите **только один** вариант в зависимости от вывода `nvidia-smi`.
+Для конфигурации с CUDA 12.x пакет `cupy-cuda12x` и extra `ctk` указаны в необязательной группе `gpu` файла `pyproject.toml`. Поэтому после команды `poetry install --with mat,gpu` отдельно устанавливать CuPy через pip не нужно. Extra `ctk` добавляет согласованные CUDA-компоненты; обычно достаточно совместимого драйвера NVIDIA, полный CUDA Toolkit отдельно устанавливать не требуется.
 
-Для CUDA 12.x:
-
-```bash
-poetry run python -m pip install "cupy-cuda12x[ctk]"
-```
-
-Для CUDA 13.x:
-
-```bash
-poetry run python -m pip install "cupy-cuda13x[ctk]"
-```
-
-Не устанавливайте оба пакета одновременно. Вариант с extra `[ctk]` устанавливает необходимые CUDA-компоненты Python-пакетами; для стандартного сценария обычно достаточно актуального драйвера NVIDIA, полный CUDA Toolkit отдельно устанавливать не требуется.
+Для другой ветки CUDA нужно согласованно изменить зависимость `cupy-cuda12x` в группе `gpu` на соответствующий пакет CuPy и пересоздать `poetry.lock`. Не устанавливайте два варианта CuPy одновременно.
 
 ### 5. Проверьте, что приложение действительно видит GPU
 
@@ -119,7 +116,7 @@ poetry run python -c "import json; from compute_backend import compute_info; pri
 
 Проверка вызывает тот же CUDA-тест, который используется приложением: проверяются не только импорт CuPy и обнаружение устройства, но и операции, необходимые вычислительным алгоритмам.
 
-Если `gpu_available` равно `false`, посмотрите поле `gpu_error`. Оно содержит причину, по которой CUDA-проверка не прошла. Проверьте драйвер через `nvidia-smi` и соответствие установленного пакета CuPy версии CUDA. При отсутствии рабочей CUDA приложение остаётся доступным в CPU-режиме.
+Если `gpu_available` равно `false`, посмотрите поле `gpu_error`. Оно содержит причину, по которой CUDA-проверка не прошла. Для диагностики проверьте `cupy.show_config()` и наличие `complex.cuh` командой выше. Метод `cupy.get_include()` в установленной версии CuPy не используется. При отсутствии рабочей CUDA приложение остаётся доступным в CPU-режиме.
 
 ### 6. Запустите веб-приложение
 
@@ -172,7 +169,7 @@ poetry run python -c "import sys; print(sys.executable)"
 Если `gpu_available: false`, сохраните полный текст `gpu_error`. Для ошибки с отсутствующим заголовком CuPy `cupy/complex.cuh` дополнительно проверьте, откуда импортируется CuPy и существует ли заголовок в установленном пакете:
 
 ```bash
-poetry run python -c "import sys, pathlib, cupy as cp; p=pathlib.Path(cp.get_include()); print('Python:', sys.executable); print('CuPy:', cp.__version__); print('CuPy module:', cp.__file__); print('include:', p); print('complex.cuh exists:', (p/'cupy'/'complex.cuh').exists()); cp.show_config()"
+poetry run python -c "import sys, pathlib, cupy as cp; root=pathlib.Path(cp.__file__).resolve().parent; print('Python:', sys.executable); print('CuPy:', cp.__version__); print('CuPy module:', cp.__file__); print('complex.cuh:', list(root.rglob('complex.cuh'))); cp.show_config()"
 ```
 
 В выводе проверьте путь к Python, путь к модулю CuPy, каталог заголовков и версию NVRTC. Не переустанавливайте CUDA Toolkit и не меняйте драйвер наугад: сначала нужно убедиться, что используется правильное Poetry-окружение и что файл заголовка присутствует в установленном пакете CuPy.
