@@ -221,7 +221,7 @@ def read_mat_cube(path: str | Path, variable: str | None = None, axis_order: str
             return _read_hdf5(path, variable, axis_order)
         except (ImportError, OSError, ValueError) as hdf_error:
             if isinstance(scipy_error, ValueError) and (
-                "не найден" in str(scipy_error).lower() or "установите scipy" in str(scipy_error).lower()
+                "не найден" in str(scipy_error).lower() or isinstance(scipy_error.__cause__, ImportError)
             ):
                 raise scipy_error
             if isinstance(hdf_error, ValueError) and "h5py" in str(hdf_error).lower():
