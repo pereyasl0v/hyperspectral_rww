@@ -1,9 +1,11 @@
 __pycache__/
 .pytest_cache/
 .venv/
+node_modules/
 *.pyc
 .idea/
 .vscode/
 data/output/*
 !data/output/.gitkeep
 data/input/*
+poetry.toml

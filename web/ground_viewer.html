@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#162836">
+  <title>Наземный сегмент · гиперспектральный пакет</title>
+  <link rel="stylesheet" href="/ground-viewer.css">
+  <script defer src="/ground-viewer.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="back" href="/">← Бортовой сегмент</a>
+    <div><p class="eyebrow">HYPERSPECTRAL RWW · DOWNLINK</p><h1>Наземный сегмент</h1></div>
+    <span class="segment-tag">ПРИЁМ ПАКЕТА</span>
+  </header>
+  <main>
+    <section class="receive-card">
+      <div>
+        <h2>Приём переданных данных</h2>
+        <p>Загрузите ZIP, сформированный бортовым сегментом. Просмотрщик читает только содержимое пакета — исходный RWW-куб ему не нужен.</p>
+      </div>
+      <form id="packet-form">
+        <label class="file-picker" for="packet-file"><span>Выбрать пакет передачи (.zip)</span><input id="packet-file" type="file" accept=".zip,application/zip" required></label>
+        <button id="receive-button" type="submit">Принять пакет</button>
+      </form>
+      <p id="receive-status" class="status" role="status" aria-live="polite">Ожидание пакета.</p>
+    </section>
+
+    <section id="ground-workspace" hidden>
+      <div class="summary-grid" id="summary-grid">
+        <article><span>Геометрия</span><strong id="scene-size">—</strong></article>
+        <article><span>Спектральные каналы</span><strong id="channel-count">—</strong></article>
+        <article><span>Кандидаты</span><strong id="candidate-count">—</strong></article>
+        <article><span>Пиксели маски</span><strong id="mask-count">—</strong></article>
+        <article><span>Размер пакета</span><strong id="packet-size">—</strong></article>
+        <article><span>Сокращение данных</span><strong id="reduction">—</strong></article>
+      </div>
+
+      <div class="viewer-grid">
+        <section class="scene-card">
+          <div class="card-heading"><div><p class="eyebrow">SCENE QUICKLOOK</p><h2>Переданная сцена</h2></div><span id="scene-method" class="method-chip">—</span></div>
+          <div class="scene-toolbar" role="group" aria-label="Слой сцены">
+            <button type="button" data-layer="quicklook" aria-pressed="true">RGB</button>
+            <button type="button" data-layer="overlay" aria-pressed="false">Кандидаты</button>
+            <button type="button" data-layer="mask" aria-pressed="false">Маска</button>
+          </div>
+          <div class="scene-frame"><img id="scene-image" alt="Переданная сцена со спутника"><i id="selected-box" hidden aria-hidden="true"></i></div>
+          <p class="scene-caption" id="scene-caption">RGB-предпросмотр, сформированный бортовым сегментом.</p>
+        </section>
+
+        <aside class="candidate-card">
+          <div class="card-heading"><div><p class="eyebrow">DETECTION LIST</p><h2>Кандидаты</h2></div><span id="candidate-total" class="count-chip">0</span></div>
+          <p class="muted">Выберите область, чтобы открыть её спектр и локальный фон.</p>
+          <div id="candidate-list" class="candidate-list"><p class="empty">В пакете нет выделенных кандидатов.</p></div>
+        </aside>
+      </div>
+
+      <section class="spectrum-card">
+        <div class="card-heading"><div><p class="eyebrow">SPECTRAL SIGNATURE</p><h2 id="spectrum-heading">Спектральная сигнатура</h2></div><span id="spectrum-pixel-count" class="count-chip">—</span></div>
+        <div class="legend"><span><i class="legend-object"></i>Средний спектр кандидата</span><span><i class="legend-background"></i>Средний спектр локального фона</span></div>
+        <div class="plot-frame"><canvas id="spectrum-plot" width="1000" height="360" aria-label="График спектральной сигнатуры кандидата и локального фона"></canvas></div>
+        <p id="spectrum-status" class="status">Выберите кандидата в списке.</p>
+      </section>
+
+      <details class="manifest-card"><summary>Метаданные и состав пакета</summary><pre id="manifest-view"></pre></details>
+    </section>
+  </main>
+  <footer><span>HYPERSPECTRAL RWW</span><span>Наземный просмотрщик · пакетный режим</span></footer>
+</body>
+</html>

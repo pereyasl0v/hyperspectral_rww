@@ -11,8 +11,24 @@ python = ">=3.11,<4.0"
 numpy = ">=1.26,<3.0"
 pillow = ">=10.0,<12.0"
 
+[tool.poetry.group.mat]
+optional = true
+
+[tool.poetry.group.mat.dependencies]
+scipy = ">=1.12,<2.0"
+h5py = ">=3.10,<4.0"
+
+[tool.poetry.group.gpu]
+optional = true
+
+[tool.poetry.group.gpu.dependencies]
+cupy-cuda12x = ">=14.2,<15.0"
+# CUDA 12.8 Update 1 поддерживает имя архитектуры AMD64 в Windows.
+cuda-toolkit = { version = "12.8.1", extras = ["cublas", "cudart", "cufft", "curand", "cusolver", "cusparse", "nvrtc", "nvjitlink"] }
+
 [tool.poetry.group.dev.dependencies]
 pytest = ">=8.0,<9.0"
+playwright = ">=1.48,<2.0"
 
 [tool.poetry.scripts]
 hyperspectral = "main:main"

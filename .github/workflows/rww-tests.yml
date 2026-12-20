@@ -1,0 +1,51 @@
+name: RWW regression tests
+
+on:
+  push:
+    branches: [feature/rww-web-app]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Poetry
+        uses: snok/install-poetry@v1
+        with:
+          version: '2.1.1'
+          virtualenvs-in-project: true
+      - name: Synchronize lock file
+        run: poetry lock
+      - name: Install project and MAT test dependencies
+        run: poetry install --with mat
+      - name: Python checks
+        run: |
+          poetry run python -m compileall -q main.py web_app.py mat_reader.py downlink.py spatial_resampling.py compute_backend.py
+          poetry run python -m unittest discover -s tests -p test_spatial_resampling.py
+          poetry run python -m unittest discover -s tests -p test_spectral_methods.py
+          poetry run python -m unittest discover -s tests -p test_mask_filters.py
+          poetry run python -m unittest discover -s tests -p test_downlink.py
+          poetry run python -m unittest discover -s tests -p test_mat_reader.py
+          poetry run python -m unittest discover -s tests -p test_web_app.py
+      - name: Install Chromium for browser smoke tests
+        run: poetry run python -m playwright install --with-deps chromium
+      - name: Browser UI checks
+        run: poetry run python -m unittest discover -s tests -p test_spatial_browser.py
+      - name: JavaScript checks
+        run: |
+          node --check web/app.js
+          node --check web/ground_viewer.js
+          node --check web/preview.js
+          node --test tests/test_preview.cjs
